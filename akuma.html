@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Cache-Control" content="no-cache">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>悪魔カメラ</title>
+<meta name="theme-color" content="#0b0507">
+<link rel="icon" href="icon.png">
+<link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE 遊び心。笑うほど画面が地獄に染まっていく
+   IDEA  鏡の前に立つと映る自分が悪魔になっていく
+   PICTURE カメラの映像そのもの、全画面
+   COLOUR 黒と血の赤、目だけ光る赤
+   TYPE  丸ゴシック。LAYOUT 上に細い帯、全面カメラ、下にシャッター */
+:root{--bg:#0b0507;--ink:#fff3f1;--red:#ff2a2a;--dim:#b79a9a}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--ink);font:15px/1.4 "M PLUS Rounded 1c",system-ui,sans-serif;overflow:hidden}
+button,a{font:inherit;color:inherit}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+#app{display:grid;grid-template-rows:auto minmax(0,1fr) auto;height:100dvh;max-width:820px;margin:0 auto}
+.top{display:flex;align-items:center;gap:8px;padding:10px 12px}
+.back{display:flex;align-items:center;gap:4px;text-decoration:none;color:var(--dim);font-size:14px;white-space:nowrap}
+.back svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:2}
+.top h1{flex:1;margin:0;font-size:16px;font-weight:800;text-align:center;white-space:nowrap}
+.top .sp{width:70px}
+.stage{position:relative;display:grid;place-items:center;overflow:hidden}
+#cv{max-width:100%;max-height:100%;border-radius:14px;display:none}
+.meter{position:absolute;left:14px;right:14px;top:10px;display:none;align-items:center;gap:10px;font-weight:800;font-size:14px;text-shadow:0 1px 4px #000}
+.bar{flex:1;height:10px;border-radius:5px;background:rgba(255,255,255,.18);overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#ff9a9a,#ff2a2a 60%,#8b0000);transition:width .15s}
+.intro{text-align:center;padding:20px;display:grid;gap:14px;justify-items:center;max-width:360px}
+.intro .face{width:120px;height:120px}
+.intro b{font-size:20px}.intro p{margin:0;color:var(--dim)}
+.go{background:var(--red);color:#fff;border:0;border-radius:26px;padding:14px 30px;font-weight:800;font-size:16px;box-shadow:0 6px 20px rgba(255,42,42,.35)}
+.msg{color:#ffb4b4;font-size:14px}
+.dock{display:flex;justify-content:center;align-items:center;gap:28px;padding:12px 12px max(14px,env(safe-area-inset-bottom))}
+.shut{width:72px;height:72px;border-radius:50%;border:4px solid #fff;background:var(--red);display:none}
+.ghost{background:none;border:1px solid #4a3438;border-radius:22px;padding:10px 16px;font-size:14px;display:none;white-space:nowrap}
+.sheet{position:fixed;inset:0;background:#0b0507;display:none;grid-template-rows:auto minmax(0,1fr) auto;gap:12px;padding:16px;z-index:9}
+.sheet.on{display:grid}
+.sheet p{margin:0;text-align:center}
+.sheet img{max-width:100%;max-height:100%;margin:auto;border-radius:10px;-webkit-touch-callout:default;user-select:auto}
+.row{display:flex;gap:10px;justify-content:center;flex-wrap:wrap}
+.line{background:#06c755;color:#fff;border:0;border-radius:24px;padding:12px 24px;font-weight:800}
+.ghost2{background:none;border:1px solid #4a3438;border-radius:24px;padding:11px 22px}
+</style>
+</head>
+<body>
+<div id="app">
+ <header class="top">
+  <a class="back" href="./"><svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg>キレイ加工</a>
+  <h1>悪魔カメラ</h1><span class="sp"></span>
+ </header>
+ <main class="stage" id="stage">
+  <div class="intro" id="intro">
+   <svg class="face" viewBox="0 0 120 120"><defs><radialGradient id="g" cx=".5" cy=".45"><stop offset="0" stop-color="#ff5a3c"/><stop offset="1" stop-color="#5a0008"/></radialGradient></defs>
+    <path d="M30 40C22 22 24 10 30 4c2 14 8 22 16 26z M90 40c8-18 6-30 0-36-2 14-8 22-16 26z" fill="#2a0306"/>
+    <circle cx="60" cy="66" r="40" fill="url(#g)"/><ellipse cx="45" cy="60" rx="7" ry="5" fill="#ffde3a"/><ellipse cx="75" cy="60" rx="7" ry="5" fill="#ffde3a"/>
+    <path d="M38 80c10 12 34 12 44 0" stroke="#2a0306" stroke-width="5" fill="none" stroke-linecap="round"/><path d="M46 84l3 7 3-6M68 84l3 6 3-7" fill="#fff"/></svg>
+   <b>笑うと悪魔になっていく</b>
+   <p>カメラに顔を写して、にっこり笑ってみてください。笑うほど目が赤く光り、角が生え、まわりが地獄に変わります。</p>
+   <button class="go" id="start">カメラを始める</button>
+   <div class="msg" id="msg"></div>
+  </div>
+  <canvas id="cv"></canvas>
+  <div class="meter" id="meter">悪魔度<div class="bar"><i id="barI"></i></div><span id="pct">0%</span></div>
+ </main>
+ <footer class="dock">
+  <button class="ghost" id="flip">カメラ切替</button>
+  <button class="shut" id="shut" aria-label="撮る"></button>
+  <button class="ghost" id="reset">もとに戻す</button>
+ </footer>
+</div>
+<div class="sheet" id="sheet">
+ <p>画像を<b>長押し</b>して「画像を保存」で保存できます</p>
+ <img id="out" alt="撮った写真">
+ <div class="row"><button class="line" id="send">ラインで送る</button><button class="ghost2" id="close">カメラにもどる</button></div>
+</div>
+
+<script>
+{
+const $=id=>document.getElementById(id),cv=$('cv'),ctx=cv.getContext('2d');
+const FM='https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh@0.4.1633559619',SS='https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation@0.1.1675465747';
+const js=u=>new Promise((ok,ng)=>{const t=document.createElement('script');t.src=u;t.onload=ok;t.onerror=ng;document.head.appendChild(t)});
+let video=null,stream=null,facing='user',fm=null,ss=null,face=null,mask=null,lvl=0,base=null,baseN=0,running=false,busy=false,frame=0,shotBlob=null;
+const W=640,H=480;cv.width=W;cv.height=H;
+const off=document.createElement('canvas');off.width=W;off.height=H;const ox=off.getContext('2d');
+const per=document.createElement('canvas');per.width=W;per.height=H;const px=per.getContext('2d');
+const hell=document.createElement('canvas');hell.width=W;hell.height=H;const hx=hell.getContext('2d');
+const embers=[...Array(70)].map(()=>({x:Math.random()*W,y:Math.random()*H,v:.4+Math.random()*1.6,r:1+Math.random()*2.5,p:Math.random()*6}));
+
+$('start').onclick=async()=>{$('msg').textContent='準備しています…';
+ try{await Promise.all([js(FM+'/face_mesh.js'),js(SS+'/selfie_segmentation.js')]);
+  fm=new FaceMesh({locateFile:f=>FM+'/'+f});fm.setOptions({maxNumFaces:1,refineLandmarks:true,minDetectionConfidence:.5,minTrackingConfidence:.5});
+  fm.onResults(r=>{const l=r.multiFaceLandmarks&&r.multiFaceLandmarks[0];face=l?l.map(p=>[p.x*W,p.y*H]):null});
+  ss=new SelfieSegmentation({locateFile:f=>SS+'/'+f});ss.setOptions({modelSelection:1});ss.onResults(r=>{mask=r.segmentationMask});
+  await openCam();
+ }catch(e){$('msg').textContent='カメラを使えませんでした。カメラの使用を許可してから、もう一度押してください。'}};
+async function openCam(){if(stream)stream.getTracks().forEach(t=>t.stop());
+ stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:facing,width:{ideal:640},height:{ideal:480}},audio:false});
+ if(!video){video=document.createElement('video');video.playsInline=true;video.muted=true}
+ video.srcObject=stream;await video.play();
+ $('intro').style.display='none';cv.style.display='block';$('meter').style.display='flex';['shut','flip','reset'].forEach(i=>$(i).style.display='block');
+ base=null;baseN=0;if(!running){running=true;loop()}}
+$('flip').onclick=()=>{facing=facing==='user'?'environment':'user';openCam().catch(()=>{})};
+$('reset').onclick=()=>{lvl=0;base=null;baseN=0};
+
+async function loop(){if(!running)return;
+ if(!busy&&video.readyState>=2){busy=true;frame++;
+  try{await fm.send({image:video});if(frame%2===0)await ss.send({image:video})}catch(e){}busy=false}
+ draw();requestAnimationFrame(loop)}
+
+/* 笑顔の度合い：口の幅÷顔の幅と、口角の上がり具合。最初の表情を基準にする */
+function smile(L){const fw=Math.hypot(L[234][0]-L[454][0],L[234][1]-L[454][1]),mw=Math.hypot(L[61][0]-L[291][0],L[61][1]-L[291][1]);
+ const lift=((L[13][1]+L[14][1])/2-(L[61][1]+L[291][1])/2)/fw,r=mw/fw+lift*1.5;
+ if(baseN<20){base=base===null?r:Math.min(base*.9+r*.1,r+.01);baseN++}
+ return Math.max(0,Math.min(1,(r-base-.02)/.07))}
+const P=(L,k)=>L[k];
+function draw(){const t=performance.now()/1000,mir=facing==='user';
+ let s=0;if(face)s=smile(face);
+ if(location.hash==='#demo')s=1;
+ lvl+=s>.45?.012*(.5+s):-.004;lvl=Math.max(0,Math.min(1,lvl));const L=lvl;
+ $('barI').style.width=Math.round(L*100)+'%';$('pct').textContent=Math.round(L*100)+'%';
+ /* 映像（自撮りは鏡写し） */
+ ox.save();if(mir){ox.translate(W,0);ox.scale(-1,1)}ox.filter=`saturate(${1+L*.6}) contrast(${1+L*.45}) brightness(${1-L*.18})`;ox.drawImage(video,0,0,W,H);ox.restore();ox.filter='none';
+ /* 地獄の背景 */
+ const g=hx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#120002');g.addColorStop(.6,'#4a0005');g.addColorStop(1,`rgb(${180+Math.sin(t*3)*30},${40+Math.sin(t*5)*15},0)`);hx.fillStyle=g;hx.fillRect(0,0,W,H);
+ for(const e of embers){e.y-=e.v;e.x+=Math.sin(t*2+e.p)*.6;if(e.y<-5){e.y=H+5;e.x=Math.random()*W}hx.fillStyle=`rgba(255,${120+Math.random()*80|0},40,${.5+Math.random()*.5})`;hx.beginPath();hx.arc(e.x,e.y,e.r,0,7);hx.fill()}
+ for(let i=0;i<5;i++){const fx=(i+.5)*W/5+Math.sin(t*2+i)*20,fh=90+Math.sin(t*4+i*2)*30;const fg=hx.createRadialGradient(fx,H,0,fx,H,fh);fg.addColorStop(0,'rgba(255,200,60,.8)');fg.addColorStop(.5,'rgba(255,60,0,.45)');fg.addColorStop(1,'rgba(120,0,0,0)');hx.fillStyle=fg;hx.fillRect(fx-fh,H-fh,fh*2,fh)}
+ ctx.globalAlpha=1;ctx.drawImage(off,0,0);
+ if(mask&&L>.02){px.clearRect(0,0,W,H);px.drawImage(off,0,0);px.globalCompositeOperation='destination-in';px.save();if(mir){px.translate(W,0);px.scale(-1,1)}px.drawImage(mask,0,0,W,H);px.restore();px.globalCompositeOperation='source-over';
+  ctx.globalAlpha=Math.min(1,L*1.3);ctx.drawImage(hell,0,0);ctx.globalAlpha=1;ctx.drawImage(per,0,0)}
+ else if(L>.02){ctx.globalAlpha=L*.5;ctx.drawImage(hell,0,0);ctx.globalAlpha=1}
+ /* 赤く染める */
+ ctx.save();ctx.globalCompositeOperation='multiply';ctx.fillStyle=`rgba(255,${Math.round(255-L*150)},${Math.round(255-L*190)},1)`;ctx.fillRect(0,0,W,H);ctx.restore();
+ if(face){const F=mir?face.map(p=>[W-p[0],p[1]]):face,fw=Math.hypot(F[234][0]-F[454][0],F[234][1]-F[454][1]);
+  /* 顔色を赤黒く */
+  ctx.save();ctx.globalCompositeOperation='multiply';ctx.fillStyle=`rgba(200,40,40,${L*.45})`;ctx.beginPath();[10,338,297,332,284,251,389,356,454,323,361,288,397,365,379,378,400,377,152,148,176,149,150,136,172,58,132,93,234,127,162,21,54,103,67,109].forEach((k,i)=>i?ctx.lineTo(...F[k]):ctx.moveTo(...F[k]));ctx.fill();ctx.restore();
+  /* 目のまわりを暗く */
+  for(const k of [159,386]){const c=F[k],r=fw*.2,gg=ctx.createRadialGradient(c[0],c[1]+fw*.03,0,c[0],c[1]+fw*.03,r);gg.addColorStop(0,`rgba(0,0,0,${L*.55})`);gg.addColorStop(1,'rgba(0,0,0,0)');ctx.fillStyle=gg;ctx.beginPath();ctx.arc(c[0],c[1]+fw*.03,r,0,7);ctx.fill()}
+  /* 赤く光る目 */
+  if(F.length>473)for(const k of [468,473]){const c=F[k],r=fw*.045*(1+L*.6),fl=.85+Math.sin(t*9+k)*.15;ctx.save();ctx.globalCompositeOperation='lighter';
+   const gg=ctx.createRadialGradient(c[0],c[1],0,c[0],c[1],r*3.2);gg.addColorStop(0,`rgba(255,240,200,${L*fl})`);gg.addColorStop(.25,`rgba(255,30,10,${L*fl})`);gg.addColorStop(1,'rgba(255,0,0,0)');ctx.fillStyle=gg;ctx.beginPath();ctx.arc(c[0],c[1],r*3.2,0,7);ctx.fill();ctx.restore()}
+  /* 角（頭の傾きに合わせる） */
+  if(L>.15){const up=[F[10][0]-F[152][0],F[10][1]-F[152][1]],ul=Math.hypot(...up),u=[up[0]/ul,up[1]/ul],side=[-u[1],u[0]],h=fw*1.0*Math.min(1,(L-.15)/.6);
+   for(const k of [103,332]){const b=F[k],bw=fw*.13,sg=Math.sign((b[0]-F[10][0])*side[0]+(b[1]-F[10][1])*side[1])||1;const tip=[b[0]+u[0]*h+side[0]*sg*h*.35,b[1]+u[1]*h+side[1]*sg*h*.35],c1=[b[0]+u[0]*h*.6-side[0]*sg*h*.2,b[1]+u[1]*h*.6-side[1]*sg*h*.2];
+    const hg=ctx.createLinearGradient(b[0],b[1],tip[0],tip[1]);hg.addColorStop(0,'#3a0508');hg.addColorStop(.6,'#7a0a10');hg.addColorStop(1,'#1a0002');
+    ctx.fillStyle=hg;ctx.strokeStyle='rgba(255,90,60,.5)';ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(b[0]-side[0]*bw,b[1]-side[1]*bw);ctx.quadraticCurveTo(c1[0]-side[0]*bw*.6,c1[1]-side[1]*bw*.6,tip[0],tip[1]);ctx.quadraticCurveTo(c1[0]+side[0]*bw*.6,c1[1]+side[1]*bw*.6,b[0]+side[0]*bw,b[1]+side[1]*bw);ctx.closePath();ctx.fill();ctx.stroke()}}
+  /* 牙（口が開いたら） */
+  const open=Math.hypot(F[13][0]-F[14][0],F[13][1]-F[14][1])/fw;if(L>.5&&open>.04){const a=F[13],ml=F[78],mr=F[308],fl=fw*.06*Math.min(1,(L-.5)/.3);ctx.fillStyle='#fffaf0';
+   for(const q of [[(a[0]*2+ml[0])/3,(a[1]*2+ml[1])/3],[(a[0]*2+mr[0])/3,(a[1]*2+mr[1])/3]]){ctx.beginPath();ctx.moveTo(q[0]-fl*.35,q[1]);ctx.lineTo(q[0]+fl*.35,q[1]);ctx.lineTo(q[0],q[1]+fl);ctx.closePath();ctx.fill()}}}
+ /* まわりを暗く */
+ const vg=ctx.createRadialGradient(W/2,H/2,H*.3,W/2,H/2,H*.85);vg.addColorStop(0,'rgba(0,0,0,0)');vg.addColorStop(1,`rgba(30,0,0,${.15+L*.6})`);ctx.fillStyle=vg;ctx.fillRect(0,0,W,H);
+ if(!face&&video){ctx.fillStyle='rgba(0,0,0,.5)';ctx.fillRect(0,H-40,W,40);ctx.fillStyle='#fff';ctx.font='800 18px "M PLUS Rounded 1c",sans-serif';ctx.textAlign='center';ctx.fillText('顔をカメラに写してください',W/2,H-14)}}
+
+$('shut').onclick=()=>cv.toBlob(b=>{shotBlob=b;$('out').src=URL.createObjectURL(b);$('sheet').classList.add('on')},'image/jpeg',.95);
+$('close').onclick=()=>$('sheet').classList.remove('on');
+$('send').onclick=async()=>{const f=new File([shotBlob],'akuma_'+Date.now()+'.jpg',{type:'image/jpeg'});
+ try{if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f]});return}}catch(e){if(e&&e.name==='AbortError')return}
+ location.href='https://line.me/R/nv/chat'};
+}
+</script>
+</body>
+</html>
