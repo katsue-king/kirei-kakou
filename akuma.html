@@ -9,10 +9,10 @@
 <link rel="icon" href="icon.png">
 <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;800&display=swap" rel="stylesheet">
 <style>
-/* VOICE 遊び心。笑うほど画面が地獄に染まっていく
-   IDEA  鏡の前に立つと映る自分が悪魔になっていく
+/* VOICE 遊び心。笑うほど映る自分が本物の悪魔になる
+   IDEA  地獄の鏡
    PICTURE カメラの映像そのもの、全画面
-   COLOUR 黒と血の赤、目だけ光る赤
+   COLOUR 黒と血の赤、溶岩の橙
    TYPE  丸ゴシック。LAYOUT 上に細い帯、全面カメラ、下にシャッター */
 :root{--bg:#0b0507;--ink:#fff3f1;--red:#ff2a2a;--dim:#b79a9a}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
@@ -27,15 +27,16 @@ button,a{font:inherit;color:inherit}
 .top h1{flex:1;margin:0;font-size:16px;font-weight:800;text-align:center;white-space:nowrap}
 .top .sp{width:70px}
 .stage{position:relative;display:grid;place-items:center;overflow:hidden}
-#cv{max-width:100%;max-height:100%;border-radius:14px;display:none}
-.meter{position:absolute;left:14px;right:14px;top:10px;display:none;align-items:center;gap:10px;font-weight:800;font-size:14px;text-shadow:0 1px 4px #000}
+.view{position:relative;display:none;max-width:100%;max-height:100%;aspect-ratio:4/3;width:100%}
+.view canvas{position:absolute;inset:0;width:100%;height:100%;border-radius:14px}
+.meter{position:absolute;left:14px;right:14px;top:10px;display:none;align-items:center;gap:10px;font-weight:800;font-size:14px;text-shadow:0 1px 4px #000;z-index:2}
 .bar{flex:1;height:10px;border-radius:5px;background:rgba(255,255,255,.18);overflow:hidden}
 .bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#ff9a9a,#ff2a2a 60%,#8b0000);transition:width .15s}
 .intro{text-align:center;padding:20px;display:grid;gap:14px;justify-items:center;max-width:360px}
 .intro .face{width:120px;height:120px}
 .intro b{font-size:20px}.intro p{margin:0;color:var(--dim)}
 .go{background:var(--red);color:#fff;border:0;border-radius:26px;padding:14px 30px;font-weight:800;font-size:16px;box-shadow:0 6px 20px rgba(255,42,42,.35)}
-.msg{color:#ffb4b4;font-size:14px}
+.msg{color:#ffb4b4;font-size:14px;min-height:1.4em}
 .dock{display:flex;justify-content:center;align-items:center;gap:28px;padding:12px 12px max(14px,env(safe-area-inset-bottom))}
 .shut{width:72px;height:72px;border-radius:50%;border:4px solid #fff;background:var(--red);display:none}
 .ghost{background:none;border:1px solid #4a3438;border-radius:22px;padding:10px 16px;font-size:14px;display:none;white-space:nowrap}
@@ -61,11 +62,11 @@ button,a{font:inherit;color:inherit}
     <circle cx="60" cy="66" r="40" fill="url(#g)"/><ellipse cx="45" cy="60" rx="7" ry="5" fill="#ffde3a"/><ellipse cx="75" cy="60" rx="7" ry="5" fill="#ffde3a"/>
     <path d="M38 80c10 12 34 12 44 0" stroke="#2a0306" stroke-width="5" fill="none" stroke-linecap="round"/><path d="M46 84l3 7 3-6M68 84l3 6 3-7" fill="#fff"/></svg>
    <b>笑うと悪魔になっていく</b>
-   <p>カメラに顔を写して、にっこり笑ってみてください。笑うほど目が赤く光り、角が生え、まわりが地獄に変わります。</p>
+   <p>最初は真顔でカメラに写って、それからにっこり笑ってください。笑うほど肌がひび割れて溶岩が光り、角が生え、まわりが地獄に変わります。</p>
    <button class="go" id="start">カメラを始める</button>
    <div class="msg" id="msg"></div>
   </div>
-  <canvas id="cv"></canvas>
+  <div class="view" id="view"><canvas id="gl"></canvas><canvas id="ov"></canvas></div>
   <div class="meter" id="meter">悪魔度<div class="bar"><i id="barI"></i></div><span id="pct">0%</span></div>
  </main>
  <footer class="dock">
@@ -82,117 +83,202 @@ button,a{font:inherit;color:inherit}
 
 <script>
 {
-const $=id=>document.getElementById(id),cv=$('cv'),ctx=cv.getContext('2d');
-const FM='https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh@0.4.1633559619',SS='https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation@0.1.1675465747';
+const $=id=>document.getElementById(id);
+const FM='https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh@0.4.1633559619',SS='https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation@0.1.1675465747',TH='https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js';
 const js=u=>new Promise((ok,ng)=>{const t=document.createElement('script');t.src=u;t.onload=ok;t.onerror=ng;document.head.appendChild(t)});
-let video=null,stream=null,facing='user',fm=null,ss=null,face=null,mask=null,lvl=0,base=null,baseN=0,running=false,busy=false,frame=0,shotBlob=null;
 const W=640,H=480;
-/* 血管の形（顔の中心からの位置、顔の幅を1とした値） */
-const VEINS=(()=>{let sd=9;const r=()=>((sd=sd*16807%2147483647)/2147483647);const out=[];
- for(const [x0,y0,dx,dy] of [[-.3,.12,-.03,.07],[.3,.12,.03,.07],[-.1,.24,-.03,.05],[.1,.24,.03,.05]]){
-  const p=[[x0,y0]];let x=x0,y=y0;for(let i=0;i<4;i++){x+=dx*(.6+r()*.8)+(r()-.5)*.04;y+=dy*(.6+r()*.8)+(r()-.5)*.04;p.push([x,y])}out.push({p,w:.006});
-  const j=1+(r()*2|0);out.push({p:[p[j],[p[j][0]+dx*.8+(r()-.5)*.08,p[j][1]+dy*.5+.04]],w:.005})}
- return out})();cv.width=W;cv.height=H;
-const off=document.createElement('canvas');off.width=W;off.height=H;const ox=off.getContext('2d');
-const per=document.createElement('canvas');per.width=W;per.height=H;const px=per.getContext('2d');
-const hell=document.createElement('canvas');hell.width=W;hell.height=H;const hx=hell.getContext('2d');
-const embers=[...Array(70)].map(()=>({x:Math.random()*W,y:Math.random()*H,v:.4+Math.random()*1.6,r:1+Math.random()*2.5,p:Math.random()*6}));
+let video=null,stream=null,facing='user',fm=null,ss=null,lm=null,lvl=0,base=null,baseN=0,running=false,busy=false,frame=0,shotBlob=null;
+let R3=null,uvBase=null;
+const ov=$('ov');ov.width=W;ov.height=H;const ox=ov.getContext('2d');
+const maskCv=document.createElement('canvas');maskCv.width=160;maskCv.height=120;const mx=maskCv.getContext('2d');
+const embers=[...Array(60)].map(()=>({x:Math.random()*W,y:Math.random()*H,v:.4+Math.random()*1.6,r:.8+Math.random()*2.2,p:Math.random()*6}));
 
-$('start').onclick=async()=>{$('msg').textContent='準備しています…';
- try{await Promise.all([js(FM+'/face_mesh.js'),js(SS+'/selfie_segmentation.js')]);
+$('start').onclick=async()=>{$('msg').textContent='準備しています…（初回は少し時間がかかります）';
+ try{await Promise.all([js(FM+'/face_mesh.js'),js(SS+'/selfie_segmentation.js'),js(TH)]);
   fm=new FaceMesh({locateFile:f=>FM+'/'+f});fm.setOptions({maxNumFaces:1,refineLandmarks:true,minDetectionConfidence:.5,minTrackingConfidence:.5});
-  fm.onResults(r=>{const l=r.multiFaceLandmarks&&r.multiFaceLandmarks[0];face=l?l.map(p=>[p.x*W,p.y*H]):null});
-  ss=new SelfieSegmentation({locateFile:f=>SS+'/'+f});ss.setOptions({modelSelection:1});ss.onResults(r=>{mask=r.segmentationMask});
-  await openCam();
- }catch(e){$('msg').textContent='カメラを使えませんでした。カメラの使用を許可してから、もう一度押してください。'}};
+  fm.onResults(r=>{const l=r.multiFaceLandmarks&&r.multiFaceLandmarks[0];lm=l||null});
+  ss=new SelfieSegmentation({locateFile:f=>SS+'/'+f});ss.setOptions({modelSelection:1});ss.onResults(r=>{mx.clearRect(0,0,160,120);mx.drawImage(r.segmentationMask,0,0,160,120);if(R3)R3.maskTex.needsUpdate=true});
+  await openCam();setup3D();
+ }catch(e){console.log('start',e);$('msg').textContent='カメラを使えませんでした。カメラの使用を許可してから、もう一度押してください。'}};
 async function openCam(){if(stream)stream.getTracks().forEach(t=>t.stop());
  stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:facing,width:{ideal:640},height:{ideal:480}},audio:false});
  if(!video){video=document.createElement('video');video.playsInline=true;video.muted=true}
  video.srcObject=stream;await video.play();
- $('intro').style.display='none';cv.style.display='block';$('meter').style.display='flex';['shut','flip','reset'].forEach(i=>$(i).style.display='block');
- base=null;baseN=0;if(!running){running=true;loop()}}
+ $('intro').style.display='none';$('view').style.display='block';$('meter').style.display='flex';['shut','flip','reset'].forEach(i=>$(i).style.display='block');
+ base=null;baseN=0;uvBase=null;if(R3)R3.faceMesh.visible=false}
 $('flip').onclick=()=>{facing=facing==='user'?'environment':'user';openCam().catch(()=>{})};
 $('reset').onclick=()=>{lvl=0;base=null;baseN=0};
 
-async function loop(){if(!running)return;
- if(!busy&&video.readyState>=2){busy=true;frame++;
-  try{await fm.send({image:video});if(frame%2===0)await ss.send({image:video})}catch(e){}busy=false}
- draw();requestAnimationFrame(loop)}
+/* ---------- 3D の準備 ---------- */
+const GLSL_GRADE=`vec3 grade(vec3 c,float L){c=mix(c,c*vec3(1.12,.62,.52),L);float l=dot(c,vec3(.3,.59,.11));c=mix(vec3(l),c,1.+L*.35);c=(c-.5)*(1.+L*.35)+.5-L*.06;return clamp(c,0.,1.);}`;
+function setup3D(){const T=THREE,cv=$('gl');
+ const rd=new T.WebGLRenderer({canvas:cv,antialias:true,preserveDrawingBuffer:true,alpha:false});rd.setSize(W,H,false);rd.setPixelRatio(1);
+ rd.outputEncoding=T.sRGBEncoding;rd.toneMapping=T.ACESFilmicToneMapping;rd.toneMappingExposure=1.05;
+ const sc=new T.Scene(),cam=new T.OrthographicCamera(0,W,0,H,-3000,3000);cam.position.z=1000;
+ const vidTex=new T.VideoTexture(video);vidTex.minFilter=T.LinearFilter;
+ const maskTex=new T.CanvasTexture(maskCv);
+ /* 背景：映像＋地獄の炎 */
+ const bgU={vid:{value:vidTex},mask:{value:maskTex},L:{value:0},t:{value:0},mir:{value:1}};
+ const bg=new T.Mesh(new T.PlaneGeometry(W,H),new T.ShaderMaterial({uniforms:bgU,depthWrite:false,depthTest:false,side:T.DoubleSide,
+  vertexShader:`varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+  fragmentShader:`uniform sampler2D vid,mask;uniform float L,t,mir;varying vec2 vUv;${GLSL_GRADE}
+   float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+   float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
+   float fbm(vec2 p){float v=0.,a=.5;for(int i=0;i<5;i++){v+=a*n(p);p*=2.03;a*=.5;}return v;}
+   void main(){vec2 u=vec2(mir>.5?1.-vUv.x:vUv.x,vUv.y);vec3 v=texture2D(vid,u).rgb;
+    float m=texture2D(mask,vec2(u.x,u.y)).r;m=smoothstep(.5,.92,m);
+    float yb=vUv.y;vec2 p=vec2(vUv.x*3.,yb*2.6);float f=fbm(p+vec2(0.,t*1.1));
+    float fire=clamp(f*1.25+(1.-yb)*.9-.62,0.,1.);
+    vec3 hell=mix(vec3(.04,0.,.005),vec3(.5,.03,.0),smoothstep(.05,.55,fire));hell=mix(hell,vec3(1.,.42,.05),smoothstep(.45,.85,fire));hell=mix(hell,vec3(1.,.88,.5),smoothstep(.8,1.,fire)*.7);
+    vec3 c=grade(v,L);c=mix(c,hell,(1.-m)*smoothstep(0.,.55,L));
+    float d=distance(vUv,vec2(.5));c*=1.-smoothstep(.35,.8,d)*(.25+L*.55);gl_FragColor=vec4(c,1.);}`}));
+ bg.position.set(W/2,H/2,-1500);bg.scale.y=-1;bg.renderOrder=0;sc.add(bg);
+ /* 顔：ひび割れた肌と溶岩 */
+ const fg=new T.BufferGeometry();
+ fg.setAttribute('position',new T.BufferAttribute(new Float32Array(478*3),3));fg.setAttribute('uv',new T.BufferAttribute(new Float32Array(478*2),2));fg.setAttribute('edge',new T.BufferAttribute(new Float32Array(478),1));
+ fg.setIndex(faceTris());
+ const demTex=new T.CanvasTexture(document.createElement('canvas'));
+ const fU={vid:{value:vidTex},dem:{value:demTex},L:{value:0},t:{value:0},mir:{value:1}};
+ const faceMesh=new T.Mesh(fg,new T.ShaderMaterial({uniforms:fU,transparent:true,depthWrite:true,side:T.DoubleSide,
+  vertexShader:`attribute float edge;varying vec2 vUv;varying float vE;varying vec2 vS;void main(){vUv=uv;vE=edge;vS=vec2(position.x/${W}.,position.y/${H}.);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+  fragmentShader:`uniform sampler2D vid,dem;uniform float L,t,mir;varying vec2 vUv;varying float vE;varying vec2 vS;${GLSL_GRADE}
+   void main(){vec2 u=vec2(mir>.5?1.-vS.x:vS.x,1.-vS.y);vec3 v=texture2D(vid,u).rgb;float l=dot(v,vec3(.3,.59,.11));
+    vec4 d=texture2D(dem,vUv);vec3 g=grade(v,L);
+    vec3 skin=d.rgb*(.7+l*2.2);
+    float k=smoothstep(.15,.85,L);vec3 c=mix(g,skin,k*.8);
+    float pulse=.75+.25*sin(t*5.+vUv.y*18.+vUv.x*7.);float glow=d.a*smoothstep(.4,.95,L)*pulse;
+    c+=vec3(1.,.38,.05)*glow*1.9+vec3(1.,.85,.4)*pow(glow,3.)*.8;
+    gl_FragColor=vec4(c,vE*min(1.,L*2.));}`}));
+ faceMesh.visible=false;faceMesh.renderOrder=1;faceMesh.frustumCulled=false;sc.add(faceMesh);
+ /* 角 */
+ const hm=new T.MeshStandardMaterial({vertexColors:true,roughness:.5,metalness:.1,side:T.DoubleSide,transparent:false,depthWrite:true});
+ const horns=[0,1].map(()=>{const m=new T.Mesh(new T.BufferGeometry(),hm);m.visible=false;m.renderOrder=2;m.frustumCulled=false;sc.add(m);return m});
+ sc.add(new T.AmbientLight(0x502018,.35));
+ const key=new T.DirectionalLight(0xfff0dc,1.25);key.position.set(.35,-1,.9);sc.add(key);
+ const fireL=new T.DirectionalLight(0xff3a00,1.4);fireL.position.set(-.2,1,.4);sc.add(fireL);
+ const rim=new T.DirectionalLight(0xff6020,1.1);rim.position.set(0,.2,-1);sc.add(rim);
+ R3={T,rd,sc,cam,bgU,fU,faceMesh,horns,demTex,maskTex,hornCache:{}};
+ if(!running){running=true;loop()}}
 
-/* 笑顔の度合い：口の幅÷顔の幅と、口角の上がり具合。最初の表情を基準にする */
-function smile(L){const fw=Math.hypot(L[234][0]-L[454][0],L[234][1]-L[454][1]),mw=Math.hypot(L[61][0]-L[291][0],L[61][1]-L[291][1]);
- const lift=((L[13][1]+L[14][1])/2-(L[61][1]+L[291][1])/2)/fw,r=mw/fw+lift*1.5;
+/* 顔の三角形（点のつながりから作る） */
+function faceTris(){const E=window.FACEMESH_TESSELATION||[],adj=new Map();for(const [a,b] of E){if(!adj.has(a))adj.set(a,new Set());if(!adj.has(b))adj.set(b,new Set());adj.get(a).add(b);adj.get(b).add(a)}
+ const out=[],seen=new Set();for(const [a,b] of E){for(const c of adj.get(a)){if(c===b||!adj.get(b).has(c))continue;const k=[a,b,c].sort((x,y)=>x-y).join(',');if(seen.has(k))continue;seen.add(k);out.push(a,b,c)}}return out}
+const OVAL=[10,338,297,332,284,251,389,356,454,323,361,288,397,365,379,378,400,377,152,148,176,149,150,136,172,58,132,93,234,127,162,21,54,103,67,109];
+
+/* 最初の真顔から、顔の模様（ひび・溶岩・血管）の地図を作る */
+function buildDemonTex(P){const xs=P.map(p=>p[0]),ys=P.map(p=>p[1]),x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
+ const uv=P.map(p=>[(p[0]-x0)/(x1-x0),(p[1]-y0)/(y1-y0)]);
+ const S=512,c=document.createElement('canvas');c.width=c.height=S;const x=c.getContext('2d');
+ let sd=7;const r=()=>((sd=sd*16807%2147483647)/2147483647);
+ x.fillStyle='#6a1410';x.fillRect(0,0,S,S);
+ for(let i=0;i<260;i++){const px=r()*S,py=r()*S,rr=8+r()*40,g=x.createRadialGradient(px,py,0,px,py,rr);const dark=r()<.5;g.addColorStop(0,dark?'rgba(30,2,2,.35)':'rgba(140,40,25,.28)');g.addColorStop(1,'rgba(0,0,0,0)');x.fillStyle=g;x.fillRect(px-rr,py-rr,rr*2,rr*2)}
+ const U=k=>[uv[k][0]*S,uv[k][1]*S];
+ for(const [k,rr,col] of [[159,.17,'rgba(10,0,0,.8)'],[386,.17,'rgba(10,0,0,.8)'],[205,.2,'rgba(20,0,0,.55)'],[425,.2,'rgba(20,0,0,.55)'],[105,.12,'rgba(170,60,40,.45)'],[334,.12,'rgba(170,60,40,.45)'],[6,.08,'rgba(170,60,40,.35)']]){const [px,py]=U(k),R=rr*S,g=x.createRadialGradient(px,py,0,px,py,R);g.addColorStop(0,col);g.addColorStop(1,'rgba(0,0,0,0)');x.fillStyle=g;x.fillRect(px-R,py-R,R*2,R*2)}
+ const img=x.getImageData(0,0,S,S),d=img.data;
+ const seeds=[...Array(55)].map(()=>[r()*S,r()*S]);
+ const keep=[[159,.13],[386,.13],[13,.16],[4,.08]].map(([k,rr])=>[...U(k),rr*S]);
+ for(let py=0;py<S;py++)for(let px=0;px<S;px++){let a=1e9,b=1e9;for(const s of seeds){const dd=(s[0]-px)**2+(s[1]-py)**2;if(dd<a){b=a;a=dd}else if(dd<b)b=dd}
+  const e=Math.sqrt(b)-Math.sqrt(a),w=2.2+Math.sin(px*.05)*1.2+Math.cos(py*.07);let crack=Math.max(0,1-e/w);
+  let near=1;for(const [kx,ky,kr] of keep){const q=Math.hypot(px-kx,py-ky)/kr;if(q<1.4)near=Math.min(near,Math.max(0,(q-.6)/.8))}crack*=near;
+  const i=(py*S+px)*4;d[i]=d[i]*(1-crack*.7)+20*crack*.7;d[i+1]*=1-crack*.8;d[i+2]*=1-crack*.8;d[i+3]=Math.min(255,crack*255*1.2)}
+ x.putImageData(img,0,0);
+ x.strokeStyle='rgba(25,0,5,.75)';x.lineCap='round';
+ for(const [k,dx,dy] of [[127,-.05,.1],[356,.05,.1],[67,-.03,-.06],[297,.03,-.06],[93,-.04,.08],[323,.04,.08]]){let [px,py]=U(k);x.beginPath();x.moveTo(px,py);
+  for(let i=0;i<7;i++){px+=-dx*S*.35*(.6+r()*.8)+(r()-.5)*10;py+=dy*S*.35*(.6+r()*.8)+(r()-.5)*10;x.lineTo(px,py)}x.lineWidth=2;x.stroke()}
+ const ovp=OVAL.map(k=>uv[k]);const edge=uv.map(p=>{let m=1e9;for(let i=0;i<ovp.length;i++){const a=ovp[i],b=ovp[(i+1)%ovp.length],vx=b[0]-a[0],vy=b[1]-a[1],t=Math.max(0,Math.min(1,((p[0]-a[0])*vx+(p[1]-a[1])*vy)/(vx*vx+vy*vy)));m=Math.min(m,Math.hypot(p[0]-a[0]-vx*t,p[1]-a[1]-vy*t))}return Math.min(1,m/.09)});
+ return{c,uv,edge}}
+
+/* 角の形（顔の幅を1とする、頭の向き基準）。伸び具合ごとに作って取っておく */
+function hornLocal(grow){const N=64,M=22,pos=[],nor=[],col=[],idx=[];const sp=[];
+ for(let i=0;i<=N;i++){const t=i/N*(grow+.08);const tt=t-.08;sp.push({p:[.05+.46*Math.max(0,tt)-.30*Math.pow(Math.max(0,tt),2.6)-(tt<0?tt*.1:0),.62*tt+.10*tt*Math.abs(tt),-.14-.26*tt+.12*Math.pow(Math.max(0,tt),3)],t:Math.max(0,tt)})}
+ let nPrev=[0,0,1];
+ for(let i=0;i<=N;i++){const a=sp[Math.max(0,i-1)].p,b=sp[Math.min(N,i+1)].p;let T=[b[0]-a[0],b[1]-a[1],b[2]-a[2]];const tl=Math.hypot(...T)||1;T=T.map(v=>v/tl);
+  const dp=nPrev[0]*T[0]+nPrev[1]*T[1]+nPrev[2]*T[2];let Nn=[nPrev[0]-T[0]*dp,nPrev[1]-T[1]*dp,nPrev[2]-T[2]*dp];const nl=Math.hypot(...Nn)||1;Nn=Nn.map(v=>v/nl);nPrev=Nn;
+  const B=[T[1]*Nn[2]-T[2]*Nn[1],T[2]*Nn[0]-T[0]*Nn[2],T[0]*Nn[1]-T[1]*Nn[0]];const t=sp[i].t;
+  const ring=Math.sin(t*46+Math.sin(t*11)*2.2),r0=(.115*Math.pow(Math.max(0,1-t/1.01),.9)+.003)*(1+.035*ring);
+  for(let j=0;j<=M;j++){const an=j/M*Math.PI*2,ca=Math.cos(an),sa=Math.sin(an),rr=r0*(1+.018*Math.sin(an*5+t*30));
+   const nx=Nn[0]*ca+B[0]*sa,ny=Nn[1]*ca+B[1]*sa,nz=Nn[2]*ca+B[2]*sa;pos.push(sp[i].p[0]+nx*rr,sp[i].p[1]+ny*rr,sp[i].p[2]+nz*rr);nor.push(nx,ny,nz);
+   const groove=.5+.5*ring,tone=1-t*.8,streak=.85+.15*Math.sin(an*9+t*20);col.push(((.16*tone+.025)*(1-groove*.45))*streak,((.045*tone+.012)*(1-groove*.5))*streak,((.035*tone+.01)*(1-groove*.5))*streak)}}
+ for(let i=0;i<N;i++)for(let j=0;j<M;j++){const a=i*(M+1)+j,b=a+M+1;idx.push(a,b,a+1,b,b+1,a+1)}
+ return{pos:new Float32Array(pos),nor:new Float32Array(nor),col:new Float32Array(col),idx}}
+
+async function loop(){if(!running)return;
+ if(!busy&&video&&video.readyState>=2){busy=true;frame++;try{await fm.send({image:video});if(frame%2===0)await ss.send({image:video})}catch(e){}busy=false}
+ try{draw()}catch(e){console.log('draw',e)}requestAnimationFrame(loop)}
+
+/* 笑顔の度合い（最初の表情を基準） */
+function smile(P){const fw=Math.hypot(P[234][0]-P[454][0],P[234][1]-P[454][1]),mw=Math.hypot(P[61][0]-P[291][0],P[61][1]-P[291][1]);
+ const lift=((P[13][1]+P[14][1])/2-(P[61][1]+P[291][1])/2)/fw,r=mw/fw+lift*1.5;
  if(baseN<20){base=base===null?r:Math.min(base*.9+r*.1,r+.01);baseN++}
  return Math.max(0,Math.min(1,(r-base-.02)/.07))}
-const P=(L,k)=>L[k];
-function draw(){const t=performance.now()/1000,mir=facing==='user';
- let s=0;if(face)s=smile(face);
- if(location.hash==='#demo')s=1;
+
+function draw(){if(!R3)return;const t=performance.now()/1000,mir=facing==='user'?1:0;
+ const P=lm?lm.map(p=>[mir?W-p.x*W:p.x*W,p.y*H,-p.z*W]):null;
+ let s=0;if(P)s=smile(P);if(location.hash==='#demo')s=1;
  lvl+=s>.45?.012*(.5+s):-.004;lvl=Math.max(0,Math.min(1,lvl));const L=lvl;
  $('barI').style.width=Math.round(L*100)+'%';$('pct').textContent=Math.round(L*100)+'%';
- /* 映像（自撮りは鏡写し） */
- ox.save();if(mir){ox.translate(W,0);ox.scale(-1,1)}ox.filter=`saturate(${1+L*.6}) contrast(${1+L*.45}) brightness(${1-L*.18})`;ox.drawImage(video,0,0,W,H);ox.restore();ox.filter='none';
- /* 地獄の背景 */
- const g=hx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#120002');g.addColorStop(.6,'#4a0005');g.addColorStop(1,`rgb(${180+Math.sin(t*3)*30},${40+Math.sin(t*5)*15},0)`);hx.fillStyle=g;hx.fillRect(0,0,W,H);
- for(const e of embers){e.y-=e.v;e.x+=Math.sin(t*2+e.p)*.6;if(e.y<-5){e.y=H+5;e.x=Math.random()*W}hx.fillStyle=`rgba(255,${120+Math.random()*80|0},40,${.5+Math.random()*.5})`;hx.beginPath();hx.arc(e.x,e.y,e.r,0,7);hx.fill()}
- for(let i=0;i<5;i++){const fx=(i+.5)*W/5+Math.sin(t*2+i)*20,fh=90+Math.sin(t*4+i*2)*30;const fg=hx.createRadialGradient(fx,H,0,fx,H,fh);fg.addColorStop(0,'rgba(255,200,60,.8)');fg.addColorStop(.5,'rgba(255,60,0,.45)');fg.addColorStop(1,'rgba(120,0,0,0)');hx.fillStyle=fg;hx.fillRect(fx-fh,H-fh,fh*2,fh)}
- ctx.globalAlpha=1;ctx.drawImage(off,0,0);
- if(mask&&L>.02){px.clearRect(0,0,W,H);px.drawImage(off,0,0);px.globalCompositeOperation='destination-in';px.save();if(mir){px.translate(W,0);px.scale(-1,1)}px.drawImage(mask,0,0,W,H);px.restore();px.globalCompositeOperation='source-over';
-  ctx.globalAlpha=Math.min(1,L*1.3);ctx.drawImage(hell,0,0);ctx.globalAlpha=1;ctx.drawImage(per,0,0)}
- else if(L>.02){ctx.globalAlpha=L*.5;ctx.drawImage(hell,0,0);ctx.globalAlpha=1}
- /* 赤く染める */
- ctx.save();ctx.globalCompositeOperation='multiply';ctx.fillStyle=`rgba(255,${Math.round(255-L*150)},${Math.round(255-L*190)},1)`;ctx.fillRect(0,0,W,H);ctx.restore();
- if(face){const F=mir?face.map(p=>[W-p[0],p[1]]):face,fw=Math.hypot(F[234][0]-F[454][0],F[234][1]-F[454][1]);
-  const path=ids=>{ctx.beginPath();ids.forEach((k,i)=>i?ctx.lineTo(...F[k]):ctx.moveTo(...F[k]));ctx.closePath()};
-  const OV=[10,338,297,332,284,251,389,356,454,323,361,288,397,365,379,378,400,377,152,148,176,149,150,136,172,58,132,93,234,127,162,21,54,103,67,109];
-  /* 頭の向き：上・右・左右の振り */
-  const up0=[F[10][0]-F[152][0],F[10][1]-F[152][1]],ul=Math.hypot(...up0),U=[up0[0]/ul,up0[1]/ul],R=[-U[1],U[0]];
-  const mid=[(F[234][0]+F[454][0])/2,(F[234][1]+F[454][1])/2],yaw=Math.max(-.9,Math.min(.9,((F[1][0]-mid[0])*R[0]+(F[1][1]-mid[1])*R[1])/(fw*.5)));
-  /* 顔色：赤黒く、ほお・こめかみをくぼませる */
-  ctx.save();path(OV);ctx.clip();
-  ctx.globalCompositeOperation='multiply';ctx.fillStyle=`rgba(190,35,30,${L*.55})`;ctx.fillRect(0,0,W,H);
-  for(const k of [234,454,58,288,205,425]){const c=F[k],r=fw*.22,g2=ctx.createRadialGradient(c[0],c[1],0,c[0],c[1],r);g2.addColorStop(0,`rgba(40,0,0,${L*.55})`);g2.addColorStop(1,'rgba(40,0,0,0)');ctx.fillStyle=g2;ctx.fillRect(c[0]-r,c[1]-r,r*2,r*2)}
-  /* 浮き出る血管 */
-  if(L>.35){ctx.globalCompositeOperation='multiply';ctx.strokeStyle=`rgba(90,0,15,${(L-.35)*.6})`;ctx.lineCap='round';
-   for(const v of VEINS){ctx.lineWidth=fw*v.w;ctx.beginPath();v.p.forEach((q,i)=>{const x=F[9][0]+R[0]*q[0]*fw+U[0]*q[1]*fw,y=F[9][1]+R[1]*q[0]*fw+U[1]*q[1]*fw;i?ctx.lineTo(x,y):ctx.moveTo(x,y)});ctx.stroke()}}
-  ctx.restore();
-  /* 白目を黒く、目のまわりを落ちくぼませる */
-  for(const ids of [[33,7,163,144,145,153,154,155,133,173,157,158,159,160,161,246],[263,249,390,373,374,380,381,382,362,398,384,385,386,387,388,466]]){
-   const c=F[ids[0]],d=F[ids[8]],cx=(c[0]+d[0])/2,cy=(c[1]+d[1])/2,r=fw*.2,g2=ctx.createRadialGradient(cx,cy,0,cx,cy,r);g2.addColorStop(0,`rgba(0,0,0,${L*.6})`);g2.addColorStop(1,'rgba(0,0,0,0)');ctx.fillStyle=g2;ctx.fillRect(cx-r,cy-r,r*2,r*2);
-   ctx.save();path(ids);ctx.fillStyle=`rgba(8,0,0,${Math.min(1,L*1.2)})`;ctx.fill();ctx.restore()}
-  /* 光る目：金色の虹彩と縦長のひとみ */
+ const {T,rd,sc,cam,bgU,fU,faceMesh,horns}=R3;bgU.L.value=L;bgU.t.value=t;bgU.mir.value=mir;fU.L.value=L;fU.t.value=t;fU.mir.value=mir;
+ if(P){
+  if(!uvBase&&baseN>=8){uvBase=buildDemonTex(P);R3.demTex.image=uvBase.c;R3.demTex.needsUpdate=true;const g=faceMesh.geometry;
+   const ua=g.attributes.uv.array;for(let i=0;i<478;i++){ua[i*2]=uvBase.uv[i][0];ua[i*2+1]=1-uvBase.uv[i][1]}g.attributes.uv.needsUpdate=true;g.attributes.edge.array.set(uvBase.edge);g.attributes.edge.needsUpdate=true}
+  const pa=faceMesh.geometry.attributes.position;for(let i=0;i<P.length&&i<478;i++){pa.array[i*3]=P[i][0];pa.array[i*3+1]=P[i][1];pa.array[i*3+2]=P[i][2]}pa.needsUpdate=true;
+  faceMesh.visible=!!uvBase;
+  /* 頭の向き */
+  const v=(a,b)=>[P[b][0]-P[a][0],P[b][1]-P[a][1],P[b][2]-P[a][2]],nrm=q=>{const l=Math.hypot(...q)||1;return q.map(x=>x/l)},dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],crs=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+  let X=nrm(v(33,263)),Y=nrm(v(152,10));Y=nrm(Y.map((y,i)=>y-X[i]*dot(X,Y)));let Z=crs(X,Y);if(Z[2]<0)Z=Z.map(z=>-z);
+  const fw=Math.hypot(P[234][0]-P[454][0],P[234][1]-P[454][1],P[234][2]-P[454][2]);
+  const grow=Math.min(1,Math.max(0,(L-.12)/.55)),gk=Math.round(grow*30)/30;
+  horns.forEach((m,hi)=>{const ri=hi?332:103,root=P[ri];const sd=Math.sign(dot(v(10,ri),X))||1;
+   if(gk<.02){m.visible=false;return}let H0=R3.hornCache[gk];if(!H0)H0=R3.hornCache[gk]=hornLocal(gk);
+   const g=m.geometry,n=H0.pos.length;
+   if(!g.attributes.position||g.attributes.position.array.length!==n){g.setAttribute('position',new T.BufferAttribute(new Float32Array(n),3));g.setAttribute('normal',new T.BufferAttribute(new Float32Array(n),3));g.setAttribute('color',new T.BufferAttribute(new Float32Array(n),3));g.setIndex(H0.idx)}
+   if(m.userData.k!==gk){g.attributes.color.array.set(H0.col);g.attributes.color.needsUpdate=true;m.userData.k=gk}
+   const pp=g.attributes.position.array,nn=g.attributes.normal.array;
+   for(let i=0;i<n;i+=3){const lx=H0.pos[i]*sd,ly=H0.pos[i+1],lz=H0.pos[i+2];pp[i]=root[0]+fw*(lx*X[0]+ly*Y[0]+lz*Z[0]);pp[i+1]=root[1]+fw*(lx*X[1]+ly*Y[1]+lz*Z[1]);pp[i+2]=root[2]+fw*(lx*X[2]+ly*Y[2]+lz*Z[2]);
+    const ax=H0.nor[i]*sd,ay=H0.nor[i+1],az=H0.nor[i+2];nn[i]=ax*X[0]+ay*Y[0]+az*Z[0];nn[i+1]=ax*X[1]+ay*Y[1]+az*Z[1];nn[i+2]=ax*X[2]+ay*Y[2]+az*Z[2]}
+   g.attributes.position.needsUpdate=true;g.attributes.normal.needsUpdate=true;m.visible=true});
+ }else{faceMesh.visible=false;horns.forEach(m=>m.visible=false)}
+ rd.render(sc,cam);
+ /* 上に重ねる：目・牙・火の粉 */
+ ox.clearRect(0,0,W,H);
+ if(L>.05){for(const e of embers){e.y-=e.v*(.5+L);e.x+=Math.sin(t*2+e.p)*.6;if(e.y<-5){e.y=H+5;e.x=Math.random()*W}ox.fillStyle=`rgba(255,${130+Math.random()*90|0},40,${(.4+Math.random()*.5)*L})`;ox.beginPath();ox.arc(e.x,e.y,e.r,0,7);ox.fill()}}
+ if(P){const F=P,fw=Math.hypot(F[234][0]-F[454][0],F[234][1]-F[454][1]),U=[(F[10][0]-F[152][0]),(F[10][1]-F[152][1])],ul=Math.hypot(...U);U[0]/=ul;U[1]/=ul;const Rv=[-U[1],U[0]];
+  const path=ids=>{ox.beginPath();ids.forEach((k,i)=>i?ox.lineTo(F[k][0],F[k][1]):ox.moveTo(F[k][0],F[k][1]));ox.closePath()};
+  for(const ids of [[33,7,163,144,145,153,154,155,133,173,157,158,159,160,161,246],[263,249,390,373,374,380,381,382,362,398,384,385,386,387,388,466]]){ox.save();path(ids);ox.fillStyle=`rgba(6,0,0,${Math.min(1,L*1.25)})`;ox.fill();ox.restore()}
   if(F.length>477)for(const [c0,a,b] of [[468,469,471],[473,474,476]]){const c=F[c0],ir=Math.max(2,Math.hypot(F[a][0]-F[b][0],F[a][1]-F[b][1])/2)*1.05,fl=.85+Math.sin(t*9+c0)*.15;
-   ctx.save();ctx.globalCompositeOperation='lighter';const gl=ctx.createRadialGradient(c[0],c[1],0,c[0],c[1],ir*3.5);gl.addColorStop(0,`rgba(255,120,20,${L*.9*fl})`);gl.addColorStop(1,'rgba(255,0,0,0)');ctx.fillStyle=gl;ctx.beginPath();ctx.arc(c[0],c[1],ir*3.5,0,7);ctx.fill();ctx.restore();
-   ctx.save();ctx.globalAlpha=Math.min(1,L*1.3);const gi=ctx.createRadialGradient(c[0],c[1],0,c[0],c[1],ir);gi.addColorStop(0,'#fff3a0');gi.addColorStop(.45,'#ffb000');gi.addColorStop(.85,'#d42000');gi.addColorStop(1,'#400');ctx.fillStyle=gi;ctx.beginPath();ctx.arc(c[0],c[1],ir,0,7);ctx.fill();
-   ctx.fillStyle='#050000';ctx.beginPath();ctx.ellipse(c[0],c[1],ir*.18,ir*.85,Math.atan2(U[1],U[0])+Math.PI/2,0,7);ctx.fill();
-   ctx.fillStyle='rgba(255,255,255,.7)';ctx.beginPath();ctx.arc(c[0]-ir*.35,c[1]-ir*.35,ir*.14,0,7);ctx.fill();ctx.restore()}
-  /* 本物らしい角：立体の芯に沿って節・つや・影を付けて描く */
-  if(L>.12){const grow=Math.min(1,(L-.12)/.55),hs=fw*1.15;
-   const horn=k=>{const base=F[k],sg=Math.sign((base[0]-F[10][0])*R[0]+(base[1]-F[10][1])*R[1])||1,N=46,pts=[];
-    for(let i=0;i<=N;i++){const tt=i/N*grow,x=sg*(.05+.46*tt-.30*Math.pow(tt,2.6)),y=.03+.58*tt+.12*tt*tt,z=-.28*tt+.10*Math.pow(tt,3);
-     const px=x*Math.cos(yaw*1.2)+z*Math.sin(yaw*1.2)*-1;const P2=[base[0]+R[0]*px*hs+U[0]*y*hs,base[1]+R[1]*px*hs+U[1]*y*hs];
-     const rad=hs*(.105*Math.pow(1-tt/1.02,.95)+.004)*(1+.025*Math.sin(tt*48+Math.sin(tt*13)*2));pts.push({p:P2,r:rad,t:tt,z})}
-    /* 根元の影とひび割れ */
-    const b0=pts[0];const sh=ctx.createRadialGradient(b0.p[0],b0.p[1],0,b0.p[0],b0.p[1],b0.r*2.6);sh.addColorStop(0,`rgba(0,0,0,${.75*grow})`);sh.addColorStop(1,'rgba(0,0,0,0)');ctx.fillStyle=sh;ctx.beginPath();ctx.arc(b0.p[0],b0.p[1],b0.r*2.6,0,7);ctx.fill();
-    ctx.strokeStyle=`rgba(60,0,0,${.45*grow})`;ctx.lineWidth=1;for(let k=0;k<5;k++){const a=k*1.3+.4,l=b0.r*(1.15+(k%2)*.25);ctx.beginPath();ctx.moveTo(b0.p[0]+Math.cos(a)*b0.r,b0.p[1]+Math.sin(a)*b0.r);ctx.lineTo(b0.p[0]+Math.cos(a+.3)*l,b0.p[1]+Math.sin(a+.3)*l);ctx.stroke()}
-    for(let i=0;i<N;i++){const A=pts[i],B=pts[i+1],dx=B.p[0]-A.p[0],dy=B.p[1]-A.p[1],dl=Math.hypot(dx,dy)||1,nx=-dy/dl,ny=dx/dl;
-     const ridge=.5+.5*Math.sin(A.t*48+Math.sin(A.t*13)*2),dark=A.t;
-     const gq=ctx.createLinearGradient(A.p[0]-nx*A.r,A.p[1]-ny*A.r,A.p[0]+nx*A.r,A.p[1]+ny*A.r);
-     const base1=[64-dark*40-ridge*6,20-dark*12,16-dark*10];const C=(m,a)=>`rgba(${Math.max(0,base1[0]*m)|0},${Math.max(0,base1[1]*m)|0},${Math.max(0,base1[2]*m)|0},${a})`;
-     gq.addColorStop(0,C(.35,1));gq.addColorStop(.3,C(1.25,1));gq.addColorStop(.42,`rgba(${200-dark*80|0},${120-dark*60|0},${90-dark*50|0},1)`);gq.addColorStop(.55,C(1,1));gq.addColorStop(.9,C(.45,1));gq.addColorStop(1,`rgba(255,60,20,.55)`);
-     const ex=dx/dl*1.5,ey=dy/dl*1.5;ctx.fillStyle=gq;ctx.beginPath();ctx.moveTo(A.p[0]-nx*A.r-ex,A.p[1]-ny*A.r-ey);ctx.lineTo(B.p[0]-nx*B.r+ex,B.p[1]-ny*B.r+ey);ctx.lineTo(B.p[0]+nx*B.r+ex,B.p[1]+ny*B.r+ey);ctx.lineTo(A.p[0]+nx*A.r-ex,A.p[1]+ny*A.r-ey);ctx.closePath();ctx.fill();
-     if(i%4===1&&A.t<.75){ctx.strokeStyle=`rgba(10,0,0,${.18+ridge*.12})`;ctx.lineWidth=Math.max(1,A.r*.12);ctx.beginPath();ctx.moveTo(A.p[0]-nx*A.r*.95,A.p[1]-ny*A.r*.95);ctx.quadraticCurveTo(A.p[0]+dx/dl*A.r*.25,A.p[1]+dy/dl*A.r*.25,A.p[0]+nx*A.r*.95,A.p[1]+ny*A.r*.95);ctx.stroke()}}};
-   for(const k of [103,332])horn(k)}
-  /* 牙：上の歯の両わきから伸びる */
-  const open=Math.hypot(F[13][0]-F[14][0],F[13][1]-F[14][1])/fw;if(L>.45&&open>.03){const fl=fw*.085*Math.min(1,(L-.45)/.3),a=F[13];
+   ox.save();ox.globalCompositeOperation='lighter';const gl=ox.createRadialGradient(c[0],c[1],0,c[0],c[1],ir*3.6);gl.addColorStop(0,`rgba(255,120,20,${L*.85*fl})`);gl.addColorStop(1,'rgba(255,0,0,0)');ox.fillStyle=gl;ox.beginPath();ox.arc(c[0],c[1],ir*3.6,0,7);ox.fill();ox.restore();
+   ox.save();ox.globalAlpha=Math.min(1,L*1.3);const gi=ox.createRadialGradient(c[0],c[1],0,c[0],c[1],ir);gi.addColorStop(0,'#fff3a0');gi.addColorStop(.45,'#ffb000');gi.addColorStop(.85,'#d42000');gi.addColorStop(1,'#300');ox.fillStyle=gi;ox.beginPath();ox.arc(c[0],c[1],ir,0,7);ox.fill();
+   ox.fillStyle='#050000';ox.beginPath();ox.ellipse(c[0],c[1],ir*.17,ir*.85,Math.atan2(U[1],U[0])+Math.PI/2,0,7);ox.fill();ox.fillStyle='rgba(255,255,255,.75)';ox.beginPath();ox.arc(c[0]-ir*.35,c[1]-ir*.35,ir*.13,0,7);ox.fill();ox.restore()}
+  /* 口裂け：口角から耳の方へ裂けていく */
+  const open0=Math.hypot(F[13][0]-F[14][0],F[13][1]-F[14][1])/fw,tear=Math.min(1,Math.max(0,(L-.25)/.55));
+  if(tear>0)for(const [c,e1,e2,sg] of [[61,93,132,-1],[291,323,361,1]]){const Pc=F[c],tg=[(F[e1][0]*.6+F[e2][0]*.4),(F[e1][1]*.6+F[e2][1]*.4)];
+   const len=tear*.88,Pe=[Pc[0]+(tg[0]-Pc[0])*len,Pc[1]+(tg[1]-Pc[1])*len],Q=[(Pc[0]+Pe[0])/2+U[0]*fw*.06*tear,(Pc[1]+Pe[1])/2+U[1]*fw*.06*tear];
+   const w0=fw*(.016+open0*.55)*(.6+.4*tear),N=24,up=[],dn=[],mid=[];
+   for(let i=0;i<=N;i++){const s=i/N,a=(1-s)*(1-s),b=2*(1-s)*s,cc=s*s,x=a*Pc[0]+b*Q[0]+cc*Pe[0],y=a*Pc[1]+b*Q[1]+cc*Pe[1];
+    const tx=2*(1-s)*(Q[0]-Pc[0])+2*s*(Pe[0]-Q[0]),ty=2*(1-s)*(Q[1]-Pc[1])+2*s*(Pe[1]-Q[1]),tl=Math.hypot(tx,ty)||1;let nx=-ty/tl,ny=tx/tl;if(nx*U[0]+ny*U[1]<0){nx=-nx;ny=-ny}
+    const h=w0*Math.pow(1-s,.75)*(1+.12*Math.sin(s*31+c)),j=(Math.sin(s*57+c*3)*.5)*fw*.003;up.push([x+nx*h*.85+j,y+ny*h*.85]);dn.push([x-nx*h*1.15-j,y-ny*h*1.15]);mid.push([x,y,nx,ny,h])}
+   /* 裂け目の腫れと影 */
+   ox.save();ox.lineJoin='round';ox.beginPath();up.forEach((p,i)=>i?ox.lineTo(p[0],p[1]):ox.moveTo(p[0],p[1]));for(let i=dn.length-1;i>=0;i--)ox.lineTo(dn[i][0],dn[i][1]);ox.closePath();
+   ox.shadowColor='rgba(70,0,0,.9)';ox.shadowBlur=fw*.04;ox.strokeStyle='rgba(110,0,8,.85)';ox.lineWidth=Math.max(2,fw*.012);ox.stroke();ox.shadowBlur=0;
+   const gi=ox.createLinearGradient(Pc[0],Pc[1],Pe[0],Pe[1]);gi.addColorStop(0,'#120000');gi.addColorStop(.7,'#2a0004');gi.addColorStop(1,'#5a0008');ox.fillStyle=gi;ox.fill();
+   ox.clip();
+   /* 中の歯ぐきと歯 */
+   ox.strokeStyle='rgba(150,10,20,.9)';ox.lineWidth=Math.max(1.5,fw*.008);ox.beginPath();up.forEach((p,i)=>i?ox.lineTo(p[0],p[1]):ox.moveTo(p[0],p[1]));ox.stroke();ox.beginPath();dn.forEach((p,i)=>i?ox.lineTo(p[0],p[1]):ox.moveTo(p[0],p[1]));ox.stroke();
+   for(let i=1;i<N-2;i+=2){const [x,y,nx,ny,h]=mid[i];if(h<fw*.008)continue;const th=Math.min(h*.8,fw*.03),tw=th*.45,ex=up[i],el=dn[i],tx=-ny,ty=nx;
+    ox.fillStyle=i%4===1?'#efe3c4':'#d9c9a2';
+    ox.beginPath();ox.moveTo(ex[0]-tx*tw,ex[1]-ty*tw);ox.lineTo(ex[0]+tx*tw,ex[1]+ty*tw);ox.lineTo(ex[0]-nx*th,ex[1]-ny*th);ox.closePath();ox.fill();
+    ox.beginPath();ox.moveTo(el[0]-tx*tw,el[1]-ty*tw);ox.lineTo(el[0]+tx*tw,el[1]+ty*tw);ox.lineTo(el[0]+nx*th,el[1]+ny*th);ox.closePath();ox.fill()}
+   ox.restore();
+   /* 血のしたたり */
+   if(tear>.4)for(const [k,ph] of [[6,1.3],[13,2.1],[19,.4]]){const p=dn[k],dl=fw*.06*(tear-.4)*(1.2+Math.sin(t*.7+ph+c)*.3);ox.fillStyle='rgba(120,0,6,.85)';ox.beginPath();ox.moveTo(p[0]-fw*.006,p[1]);ox.lineTo(p[0]+fw*.006,p[1]);ox.quadraticCurveTo(p[0]+fw*.008,p[1]+dl,p[0],p[1]+dl+fw*.01);ox.quadraticCurveTo(p[0]-fw*.008,p[1]+dl,p[0]-fw*.006,p[1]);ox.fill()}}
+  const open=open0;if(L>.45&&open>.03){const fl=fw*.09*Math.min(1,(L-.45)/.3),a=F[13];
    for(const k of [81,311]){const q=[(F[k][0]*2+a[0])/3,(F[k][1]*2+a[1])/3+fw*.005],tip=[q[0]-U[0]*fl,q[1]-U[1]*fl],w=fl*.28;
-    const fg=ctx.createLinearGradient(q[0]-R[0]*w,q[1]-R[1]*w,q[0]+R[0]*w,q[1]+R[1]*w);fg.addColorStop(0,'#cfc2a8');fg.addColorStop(.45,'#fffdf2');fg.addColorStop(1,'#bfae90');
-    ctx.fillStyle=fg;ctx.beginPath();ctx.moveTo(q[0]-R[0]*w,q[1]-R[1]*w);ctx.quadraticCurveTo(q[0]-R[0]*w*.3-U[0]*fl*.7,q[1]-R[1]*w*.3-U[1]*fl*.7,tip[0],tip[1]);ctx.quadraticCurveTo(q[0]+R[0]*w*.6-U[0]*fl*.5,q[1]+R[1]*w*.6-U[1]*fl*.5,q[0]+R[0]*w,q[1]+R[1]*w);ctx.closePath();ctx.fill()}}}
- /* まわりを暗く */
- const vg=ctx.createRadialGradient(W/2,H/2,H*.3,W/2,H/2,H*.85);vg.addColorStop(0,'rgba(0,0,0,0)');vg.addColorStop(1,`rgba(30,0,0,${.15+L*.6})`);ctx.fillStyle=vg;ctx.fillRect(0,0,W,H);
- if(!face&&video){ctx.fillStyle='rgba(0,0,0,.5)';ctx.fillRect(0,H-40,W,40);ctx.fillStyle='#fff';ctx.font='800 18px "M PLUS Rounded 1c",sans-serif';ctx.textAlign='center';ctx.fillText('顔をカメラに写してください',W/2,H-14)}}
+    const fg=ox.createLinearGradient(q[0]-Rv[0]*w,q[1]-Rv[1]*w,q[0]+Rv[0]*w,q[1]+Rv[1]*w);fg.addColorStop(0,'#b9aa8c');fg.addColorStop(.45,'#fffdf2');fg.addColorStop(1,'#a8987a');
+    ox.fillStyle=fg;ox.beginPath();ox.moveTo(q[0]-Rv[0]*w,q[1]-Rv[1]*w);ox.quadraticCurveTo(q[0]-Rv[0]*w*.3-U[0]*fl*.7,q[1]-Rv[1]*w*.3-U[1]*fl*.7,tip[0],tip[1]);ox.quadraticCurveTo(q[0]+Rv[0]*w*.6-U[0]*fl*.5,q[1]+Rv[1]*w*.6-U[1]*fl*.5,q[0]+Rv[0]*w,q[1]+Rv[1]*w);ox.closePath();ox.fill()}}}
+ else if(video){ox.fillStyle='rgba(0,0,0,.5)';ox.fillRect(0,H-40,W,40);ox.fillStyle='#fff';ox.font='800 18px "M PLUS Rounded 1c",sans-serif';ox.textAlign='center';ox.fillText('顔をカメラに写してください',W/2,H-14)}}
 
-$('shut').onclick=()=>cv.toBlob(b=>{shotBlob=b;$('out').src=URL.createObjectURL(b);$('sheet').classList.add('on')},'image/jpeg',.95);
+$('shut').onclick=()=>{const c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d');x.drawImage($('gl'),0,0,W,H);x.drawImage(ov,0,0);
+ c.toBlob(b=>{shotBlob=b;$('out').src=URL.createObjectURL(b);$('sheet').classList.add('on')},'image/jpeg',.95)};
 $('close').onclick=()=>$('sheet').classList.remove('on');
 $('send').onclick=async()=>{const f=new File([shotBlob],'akuma_'+Date.now()+'.jpg',{type:'image/jpeg'});
  try{if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f]});return}}catch(e){if(e&&e.name==='AbortError')return}
