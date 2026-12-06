@@ -731,7 +731,8 @@ $('dl').onclick=async()=>{try{await dls.save({filename:'kirei_'+Date.now()+'.jpg
 if(window.claude&&claude.use)claude.use('downloads').then(d=>{if(d){dls=d;$('dl').hidden=false}}).catch(()=>{});
 
 /* ---------- 新しい版が出ていたら自動で切り替える ---------- */
-const VER='20261206-11';
+const VER='20261206-12';
+{const al=document.querySelector('a[href="akuma.html"]');if(al)al.href='akuma.html?v='+VER}
 (async()=>{try{const t=await fetch(location.pathname+'?x='+Date.now(),{cache:'no-store'}).then(r=>r.text());const m=t.match(/const VER='([^']+)'/);
  if(m&&m[1]!==VER&&!src){const u=new URL(location.href);if(u.searchParams.get('v')!==m[1]){u.searchParams.set('v',m[1]);location.replace(u.toString())}}}catch(e){}})();
 /* ---------- 小物 ---------- */

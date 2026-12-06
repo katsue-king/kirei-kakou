@@ -26,9 +26,9 @@ button,a{font:inherit;color:inherit}
 .back svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:2}
 .top h1{flex:1;margin:0;font-size:16px;font-weight:800;text-align:center;white-space:nowrap}
 .top .sp{width:70px}
-.stage{position:relative;display:grid;place-items:center;overflow:hidden}
+.stage{position:relative;display:grid;place-items:center;overflow:hidden;border-radius:14px}
 .view{position:relative;display:none}
-.view canvas{position:absolute;inset:0;width:100%;height:100%;border-radius:14px}
+.view canvas{position:absolute;inset:0;width:100%;height:100%}
 .meter{position:absolute;left:14px;right:14px;top:10px;display:none;align-items:center;gap:10px;font-weight:800;font-size:14px;text-shadow:0 1px 4px #000;z-index:2}
 .bar{flex:1;height:10px;border-radius:5px;background:rgba(255,255,255,.18);overflow:hidden}
 .bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#ff9a9a,#ff2a2a 60%,#8b0000);transition:width .15s}
@@ -97,7 +97,7 @@ $('start').onclick=async()=>{$('msg').textContent='準備しています…（�
  try{await Promise.all([js(FM+'/face_mesh.js'),js(SS+'/selfie_segmentation.js'),js(TH)]);
   fm=new FaceMesh({locateFile:f=>FM+'/'+f});fm.setOptions({maxNumFaces:1,refineLandmarks:true,minDetectionConfidence:.5,minTrackingConfidence:.5});
   fm.onResults(r=>{const l=r.multiFaceLandmarks&&r.multiFaceLandmarks[0];lm=l||null});
-  ss=new SelfieSegmentation({locateFile:f=>SS+'/'+f});ss.setOptions({modelSelection:1});ss.onResults(r=>{mx.clearRect(0,0,160,120);mx.drawImage(r.segmentationMask,0,0,160,120);if(R3)R3.maskTex.needsUpdate=true});
+  ss=new SelfieSegmentation({locateFile:f=>SS+'/'+f});ss.setOptions({modelSelection:1});ss.onResults(r=>{mx.clearRect(0,0,maskCv.width,maskCv.height);mx.filter='blur(3px)';mx.drawImage(r.segmentationMask,0,0,maskCv.width,maskCv.height);mx.filter='none';if(R3)R3.maskTex.needsUpdate=true});
   await openCam();setup3D();
  }catch(e){console.log('start',e);$('msg').textContent='カメラを使えませんでした。カメラの使用を許可してから、もう一度押してください。'}};
 async function openCam(){if(stream)stream.getTracks().forEach(t=>t.stop());
@@ -107,8 +107,8 @@ async function openCam(){if(stream)stream.getTracks().forEach(t=>t.stop());
  for(let i=0;i<30&&!video.videoWidth;i++)await new Promise(r=>setTimeout(r,50));
  $('intro').style.display='none';$('view').style.display='block';$('meter').style.display='flex';['shut','flip','reset'].forEach(i=>$(i).style.display='block');
  fitSize();base=null;baseN=0;uvBase=null;if(R3)R3.faceMesh.visible=false}
-function fitView(){if(!video)return;const st=$('stage').getBoundingClientRect(),k=Math.min(st.width/W,st.height/H);$('view').style.width=Math.floor(W*k)+'px';$('view').style.height=Math.floor(H*k)+'px'}
-function fitSize(){const vw=video.videoWidth||640,vh=video.videoHeight||480,k=640/Math.max(vw,vh);W=Math.round(vw*k);H=Math.round(vh*k);ov.width=W;ov.height=H;
+function fitView(){if(!video)return;const st=$('stage').getBoundingClientRect(),k=Math.max(st.width/W,st.height/H),vw=W*k,vh=H*k,v=$('view').style;v.width=vw+'px';v.height=vh+'px';v.position='absolute';v.left=((st.width-vw)/2)+'px';v.top=((st.height-vh)/2)+'px'}
+function fitSize(){const vw=video.videoWidth||640,vh=video.videoHeight||480,k=640/Math.max(vw,vh);W=Math.round(vw*k);H=Math.round(vh*k);ov.width=W;ov.height=H;maskCv.width=Math.round(W/2);maskCv.height=Math.round(H/2);if(R3){R3.maskTex.dispose();R3.maskTex=new R3.T.CanvasTexture(maskCv);R3.bgU.mask.value=R3.maskTex}
  if(R3){const {T,rd,cam,bg,fU}=R3;rd.setSize(W,H,false);cam.right=W;cam.bottom=H;cam.updateProjectionMatrix();bg.geometry.dispose();bg.geometry=new T.PlaneGeometry(W,H);bg.position.set(W/2,H/2,-1500);fU.res.value.set(W,H)}
  fitView()}
 addEventListener('resize',fitView);
@@ -283,6 +283,9 @@ function draw(){if(!R3)return;const t=performance.now()/1000,mir=facing==='user'
     ox.fillStyle=fg;ox.beginPath();ox.moveTo(q[0]-Rv[0]*w,q[1]-Rv[1]*w);ox.quadraticCurveTo(q[0]-Rv[0]*w*.3-U[0]*fl*.7,q[1]-Rv[1]*w*.3-U[1]*fl*.7,tip[0],tip[1]);ox.quadraticCurveTo(q[0]+Rv[0]*w*.6-U[0]*fl*.5,q[1]+Rv[1]*w*.6-U[1]*fl*.5,q[0]+Rv[0]*w,q[1]+Rv[1]*w);ox.closePath();ox.fill()}}}
  else if(video){ox.fillStyle='rgba(0,0,0,.5)';ox.fillRect(0,H-40,W,40);ox.fillStyle='#fff';ox.font='800 18px "M PLUS Rounded 1c",sans-serif';ox.textAlign='center';ox.fillText('顔をカメラに写してください',W/2,H-14)}}
 
+const VER='20261206-12';
+(async()=>{try{const t=await fetch(location.pathname+'?x='+Date.now(),{cache:'no-store'}).then(r=>r.text());const m=t.match(/const VER='([^']+)'/);
+ if(m&&m[1]!==VER&&!video){const u=new URL(location.href);if(u.searchParams.get('v')!==m[1]){u.searchParams.set('v',m[1]);location.replace(u.toString())}}}catch(e){}})();
 $('shut').onclick=()=>{const c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d');x.drawImage($('gl'),0,0,W,H);x.drawImage(ov,0,0);
  c.toBlob(b=>{shotBlob=b;$('out').src=URL.createObjectURL(b);$('sheet').classList.add('on')},'image/jpeg',.95)};
 $('close').onclick=()=>$('sheet').classList.remove('on');
