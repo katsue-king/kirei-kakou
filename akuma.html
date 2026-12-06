@@ -27,7 +27,7 @@ button,a{font:inherit;color:inherit}
 .top h1{flex:1;margin:0;font-size:16px;font-weight:800;text-align:center;white-space:nowrap}
 .top .sp{width:70px}
 .stage{position:relative;display:grid;place-items:center;overflow:hidden}
-.view{position:relative;display:none;max-width:100%;max-height:100%;aspect-ratio:4/3;width:100%}
+.view{position:relative;display:none}
 .view canvas{position:absolute;inset:0;width:100%;height:100%;border-radius:14px}
 .meter{position:absolute;left:14px;right:14px;top:10px;display:none;align-items:center;gap:10px;font-weight:800;font-size:14px;text-shadow:0 1px 4px #000;z-index:2}
 .bar{flex:1;height:10px;border-radius:5px;background:rgba(255,255,255,.18);overflow:hidden}
@@ -86,7 +86,7 @@ button,a{font:inherit;color:inherit}
 const $=id=>document.getElementById(id);
 const FM='https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh@0.4.1633559619',SS='https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation@0.1.1675465747',TH='https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js';
 const js=u=>new Promise((ok,ng)=>{const t=document.createElement('script');t.src=u;t.onload=ok;t.onerror=ng;document.head.appendChild(t)});
-const W=640,H=480;
+let W=640,H=480;
 let video=null,stream=null,facing='user',fm=null,ss=null,lm=null,lvl=0,base=null,baseN=0,running=false,busy=false,frame=0,shotBlob=null;
 let R3=null,uvBase=null;
 const ov=$('ov');ov.width=W;ov.height=H;const ox=ov.getContext('2d');
@@ -104,8 +104,14 @@ async function openCam(){if(stream)stream.getTracks().forEach(t=>t.stop());
  stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:facing,width:{ideal:640},height:{ideal:480}},audio:false});
  if(!video){video=document.createElement('video');video.playsInline=true;video.muted=true}
  video.srcObject=stream;await video.play();
+ for(let i=0;i<30&&!video.videoWidth;i++)await new Promise(r=>setTimeout(r,50));
  $('intro').style.display='none';$('view').style.display='block';$('meter').style.display='flex';['shut','flip','reset'].forEach(i=>$(i).style.display='block');
- base=null;baseN=0;uvBase=null;if(R3)R3.faceMesh.visible=false}
+ fitSize();base=null;baseN=0;uvBase=null;if(R3)R3.faceMesh.visible=false}
+function fitView(){if(!video)return;const st=$('stage').getBoundingClientRect(),k=Math.min(st.width/W,st.height/H);$('view').style.width=Math.floor(W*k)+'px';$('view').style.height=Math.floor(H*k)+'px'}
+function fitSize(){const vw=video.videoWidth||640,vh=video.videoHeight||480,k=640/Math.max(vw,vh);W=Math.round(vw*k);H=Math.round(vh*k);ov.width=W;ov.height=H;
+ if(R3){const {T,rd,cam,bg,fU}=R3;rd.setSize(W,H,false);cam.right=W;cam.bottom=H;cam.updateProjectionMatrix();bg.geometry.dispose();bg.geometry=new T.PlaneGeometry(W,H);bg.position.set(W/2,H/2,-1500);fU.res.value.set(W,H)}
+ fitView()}
+addEventListener('resize',fitView);
 $('flip').onclick=()=>{facing=facing==='user'?'environment':'user';openCam().catch(()=>{})};
 $('reset').onclick=()=>{lvl=0;base=null;baseN=0};
 
@@ -138,9 +144,9 @@ function setup3D(){const T=THREE,cv=$('gl');
  fg.setAttribute('position',new T.BufferAttribute(new Float32Array(478*3),3));fg.setAttribute('uv',new T.BufferAttribute(new Float32Array(478*2),2));fg.setAttribute('edge',new T.BufferAttribute(new Float32Array(478),1));
  fg.setIndex(faceTris());
  const demTex=new T.CanvasTexture(document.createElement('canvas'));
- const fU={vid:{value:vidTex},dem:{value:demTex},L:{value:0},t:{value:0},mir:{value:1}};
+ const fU={vid:{value:vidTex},dem:{value:demTex},L:{value:0},t:{value:0},mir:{value:1},res:{value:new T.Vector2(W,H)}};
  const faceMesh=new T.Mesh(fg,new T.ShaderMaterial({uniforms:fU,transparent:true,depthWrite:true,side:T.DoubleSide,
-  vertexShader:`attribute float edge;varying vec2 vUv;varying float vE;varying vec2 vS;void main(){vUv=uv;vE=edge;vS=vec2(position.x/${W}.,position.y/${H}.);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+  vertexShader:`attribute float edge;uniform vec2 res;varying vec2 vUv;varying float vE;varying vec2 vS;void main(){vUv=uv;vE=edge;vS=vec2(position.x/res.x,position.y/res.y);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
   fragmentShader:`uniform sampler2D vid,dem;uniform float L,t,mir;varying vec2 vUv;varying float vE;varying vec2 vS;${GLSL_GRADE}
    void main(){vec2 u=vec2(mir>.5?1.-vS.x:vS.x,1.-vS.y);vec3 v=texture2D(vid,u).rgb;float l=dot(v,vec3(.3,.59,.11));
     vec4 d=texture2D(dem,vUv);vec3 g=grade(v,L);
@@ -157,7 +163,7 @@ function setup3D(){const T=THREE,cv=$('gl');
  const key=new T.DirectionalLight(0xfff0dc,1.25);key.position.set(.35,-1,.9);sc.add(key);
  const fireL=new T.DirectionalLight(0xff3a00,1.4);fireL.position.set(-.2,1,.4);sc.add(fireL);
  const rim=new T.DirectionalLight(0xff6020,1.1);rim.position.set(0,.2,-1);sc.add(rim);
- R3={T,rd,sc,cam,bgU,fU,faceMesh,horns,demTex,maskTex,hornCache:{}};
+ R3={T,rd,sc,cam,bg,bgU,fU,faceMesh,horns,demTex,maskTex,hornCache:{}};
  if(!running){running=true;loop()}}
 
 /* 顔の三角形（点のつながりから作る） */
