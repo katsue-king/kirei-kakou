@@ -203,7 +203,7 @@ const TOOLS=[
  {id:'body',n:'脚長',body:1,h:'「位置」で伸ばし始める高さ、「長さ」で伸ばす量を決めます'},
  {id:'parts',n:'パーツ',face:1,pt:1,h:'直したい所を選んで、強さを合わせます'},
  {id:'bslim',n:'細く',bs:1,h:'点線の高さを中心にウエストを細くします'},
- {id:'erase',n:'消す・隠す',er:1,h:'指でなぞった所を消す・モザイク・ぼかしにします。2本指で拡大できます'},
+ {id:'erase',n:'消す・隠す',er:1,h:'なぞった所を消す（周りの模様で埋める）・モザイク・ぼかし。2本指で拡大'},
  {id:'deco',n:'文字・スタンプ',dc:1,h:'触って選ぶ・指で動かす・「消す」で削除'},
  {id:'frame',n:'枠',fr:1},
  {id:'collage',n:'コラージュ',col:1},
@@ -450,27 +450,97 @@ let pbox=null,bgPhoto=null,bgId=0,sel=-1,tcol=0,inner=document.createElement('ca
 function boxOf(m){let x0=W,x1=0,y0=H,y1=0,sx=0,n=0;for(let y=0;y<H;y+=2)for(let x=0;x<W;x+=2)if(m[y*W+x]>.5){if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;sx+=x;n++}
  return n?{x0,x1,y0,y1,cx:sx/n}:null}
 function strokeMask(st){return polyMask(x=>{x.lineCap='round';x.lineJoin='round';x.lineWidth=st.r*2;x.beginPath();st.pts.forEach((p,i)=>i?x.lineTo(p[0],p[1]):x.moveTo(p[0],p[1]));if(st.pts.length===1)x.lineTo(st.pts[0][0]+.1,st.pts[0][1]);x.stroke()},Math.max(1,st.r*.25))}
-function applyStroke(d,st){const m=strokeMask(st);let x0=W,x1=0,y0=H,y1=0;for(const p of st.pts){x0=Math.min(x0,p[0]-st.r*1.5);x1=Math.max(x1,p[0]+st.r*1.5);y0=Math.min(y0,p[1]-st.r*1.5);y1=Math.max(y1,p[1]+st.r*1.5)}
+
+function inpaintPM(d,m,hx0,hy0,hx1,hy1,ex){
+ const hw=hx1-hx0+1,hh=hy1-hy0+1,mg=Math.round(Math.max(30,Math.max(hw,hh)*1.3));
+ const cx0=Math.max(0,hx0-mg),cy0=Math.max(0,hy0-mg),cx1=Math.min(W-1,hx1+mg),cy1=Math.min(H-1,hy1+mg),CW=cx1-cx0+1,CH=cy1-cy0+1;
+ const sc=Math.min(1,520/Math.max(CW,CH)),w0=Math.max(8,Math.round(CW*sc)),h0=Math.max(8,Math.round(CH*sc));
+ /* 切り出して縮める */
+ const img0=new Float32Array(w0*h0*3),hole0=new Uint8Array(w0*h0),ex0=new Uint8Array(w0*h0);
+ for(let y=0;y<h0;y++)for(let x=0;x<w0;x++){const sx0=cx0+x/sc,sy0=cy0+y/sc,sx1=Math.min(cx1+1,cx0+(x+1)/sc),sy1=Math.min(cy1+1,cy0+(y+1)/sc);let r=0,g=0,b=0,n=0,mm=0;
+  for(let yy=sy0|0;yy<Math.max((sy0|0)+1,Math.ceil(sy1));yy++)for(let xx=sx0|0;xx<Math.max((sx0|0)+1,Math.ceil(sx1));xx++){const j=Math.min(H-1,yy)*W+Math.min(W-1,xx),i=j*4;r+=d[i];g+=d[i+1];b+=d[i+2];mm=Math.max(mm,m[j]);if(ex&&ex[j]>.12)ex0[y*w0+x]=1;n++}
+  const k=y*w0+x;img0[k*3]=r/n;img0[k*3+1]=g/n;img0[k*3+2]=b/n;hole0[k]=mm>.15?1:0}
+ /* 段（ピラミッド） */
+ const L=[{w:w0,h:h0,img:img0,hole:hole0,ex:ex0}];
+ while(true){const p=L[L.length-1];if(Math.min(p.w,p.h)<80)break;let hc=0;for(const v of p.hole)hc+=v;if(hc<40)break;
+  const w=p.w>>1,h=p.h>>1;if(w<8||h<8)break;const img=new Float32Array(w*h*3),hole=new Uint8Array(w*h),exl=new Uint8Array(w*h);
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){const k=y*w+x;let hv=0;for(let dy=0;dy<2;dy++)for(let dx=0;dx<2;dx++){const q=(y*2+dy)*p.w+x*2+dx;hv|=p.hole[q];exl[k]|=p.ex[q];for(let c=0;c<3;c++)img[k*3+c]+=p.img[q*3+c]/4}hole[k]=hv}
+  L.push({w,h,img,hole,ex:exl})}
+ let seed=12345;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+ const PR=3;let nnf=null,prevW=0,started=false;
+ for(let li=L.length-1;li>=0;li--){const {w,h,img,hole,ex:EX}=L[li],N=w*h;
+  /* 使える元の場所（穴にかからない） */
+  const bad=new Uint8Array(N);for(let y=0;y<h;y++)for(let x=0;x<w;x++){if(x<PR||y<PR||x>=w-PR||y>=h-PR){bad[y*w+x]=1;continue}
+   let b=0;for(let dy=-PR;dy<=PR&&!b;dy++)for(let dx=-PR;dx<=PR;dx++)if(hole[(y+dy)*w+x+dx]||EX[(y+dy)*w+x+dx]){b=1;break}bad[y*w+x]=b}
+  const srcs=[];for(let i=0;i<N;i++)if(!bad[i])srcs.push(i);if(srcs.length<80){if(!started&&li>0)continue;if(srcs.length<20)return false}const first=!started;started=true;
+  /* 埋める対象：穴にかかるパッチの中心 */
+  const tg=[];const isT=new Uint8Array(N);for(let y=0;y<h;y++)for(let x=0;x<w;x++){let t=0;for(let dy=-PR;dy<=PR&&!t;dy++)for(let dx=-PR;dx<=PR;dx++){const yy=y+dy,xx=x+dx;if(yy>=0&&xx>=0&&yy<h&&xx<w&&hole[yy*w+xx]){t=1;break}}if(t){tg.push(y*w+x);isT[y*w+x]=1}}
+  /* 最初の埋め方 */
+  if(first){peel(img,hole,w,h,bad,srcs,PR,rnd,EX)}
+  else{const P=L[li+1];for(let y=0;y<h;y++)for(let x=0;x<w;x++){const k=y*w+x;if(!hole[k])continue;const q=Math.min(P.h-1,y>>1)*P.w+Math.min(P.w-1,x>>1);for(let c=0;c<3;c++)img[k*3+c]=P.img[q*3+c]}}
+  const nf=new Int32Array(N).fill(-1),nd=new Float32Array(N).fill(1e30);
+  const LAM=(2*PR+1)**2*3*4000/(Math.max(w,h)**2),dist=(t,s,lim)=>{const tx=t%w,ty=t/w|0,sx=s%w,sy=s/w|0;let sum=LAM*((tx-sx)**2+(ty-sy)**2);
+   for(let dy=-PR;dy<=PR;dy++){const ty2=ty+dy;if(ty2<0||ty2>=h)continue;for(let dx=-PR;dx<=PR;dx++){const tx2=tx+dx;if(tx2<0||tx2>=w)continue;if(EX[ty2*w+tx2])continue;const a=(ty2*w+tx2)*3,b=((sy+dy)*w+sx+dx)*3;
+    const e0=img[a]-img[b],e1=img[a+1]-img[b+1],e2=img[a+2]-img[b+2];sum+=e0*e0+e1*e1+e2*e2}if(sum>lim)return sum}return sum};
+  const tryS=(t,s)=>{if(s<0||s>=N||bad[s])return;const dd=dist(t,s,nd[t]);if(dd<nd[t]){nd[t]=dd;nf[t]=s}};
+  const em=first?12:li===0?4:6;
+  for(let it=0;it<em;it++){
+   for(const t of tg){if(nnf&&!first&&it===0&&prevW){const tx=t%w,ty=t/w|0,pi=Math.min(L[li+1].h-1,ty>>1)*prevW+Math.min(prevW-1,tx>>1),ps=nnf[pi];if(ps>=0){const sx=Math.min(w-1-PR,(ps%prevW)*2+(tx&1)),sy=Math.min(h-1-PR,((ps/prevW|0))*2+(ty&1));tryS(t,sy*w+sx)}}
+    nd[t]=nf[t]>=0?dist(t,nf[t],1e30):1e30;if(nf[t]<0)tryS(t,srcs[(rnd()*srcs.length)|0])}
+   for(let pm=0;pm<2;pm++){const rev=pm%2===1,order=rev?tg.slice().reverse():tg,st=rev?1:-1;
+    for(const t of order){const tx=t%w,ty=t/w|0;
+     for(const [nx,ny] of [[tx+st,ty],[tx,ty+st]]){if(nx<0||ny<0||nx>=w||ny>=h)continue;const n=ny*w+nx;if(!isT[n]||nf[n]<0)continue;const s=nf[n]-((ny-ty)*w+(nx-tx));const sx=nf[n]%w-(nx-tx);if(sx<0||sx>=w)continue;tryS(t,s)}
+     let R=Math.max(w,h);const bx=nf[t]%w,by=nf[t]/w|0;while(R>=1){const sx=Math.round(bx+(rnd()*2-1)*R),sy=Math.round(by+(rnd()*2-1)*R);if(sx>=0&&sy>=0&&sx<w&&sy<h)tryS(t,sy*w+sx);R*=.5}
+     tryS(t,srcs[(rnd()*srcs.length)|0])}}
+   /* 重ね合わせ（投票） */
+   const acc=new Float32Array(N*3),wt=new Float32Array(N);let md=0;for(const t of tg)md+=nd[t];md=md/Math.max(1,tg.length)+1;
+   for(const t of tg){const s=nf[t];if(s<0)continue;const tx=t%w,ty=t/w|0,sx=s%w,sy=s/w|0,ww=Math.exp(-nd[t]/(2*md));
+    for(let dy=-PR;dy<=PR;dy++){const yy=ty+dy;if(yy<0||yy>=h)continue;for(let dx=-PR;dx<=PR;dx++){const xx=tx+dx;if(xx<0||xx>=w)continue;const p=yy*w+xx;if(!hole[p])continue;const q=((sy+dy)*w+sx+dx)*3;
+     acc[p*3]+=img[q]*ww;acc[p*3+1]+=img[q+1]*ww;acc[p*3+2]+=img[q+2]*ww;wt[p]+=ww}}}
+   for(let p=0;p<N;p++)if(hole[p]&&wt[p]>0){img[p*3]=acc[p*3]/wt[p];img[p*3+1]=acc[p*3+1]/wt[p];img[p*3+2]=acc[p*3+2]/wt[p]}}
+  nnf=nf;prevW=w}
+ /* 明るさのむらを直す：細かい模様は貼った物、全体の色は周りから */
+ {const R=L[0],w=R.w,h=R.h,N=w*h;let hx=w,hy=h,Hx=0,Hy=0;for(let k=0;k<N;k++)if(R.hole[k]){const x=k%w,y=k/w|0;if(x<hx)hx=x;if(x>Hx)Hx=x;if(y<hy)hy=y;if(y>Hy)Hy=y}
+  const rr=Math.max(3,Math.round(Math.min(Hx-hx,Hy-hy)/6)),mem=new Float32Array(R.img);diffuse(mem,R.hole,w,h);
+  for(let c=0;c<3;c++){const a=new Float32Array(N),b=new Float32Array(N);for(let k=0;k<N;k++){a[k]=R.img[k*3+c];b[k]=mem[k*3+c]}const la=blurCh(a,w,h,rr),lb=blurCh(b,w,h,rr);
+   for(let k=0;k<N;k++)if(R.hole[k])R.img[k*3+c]+=(lb[k]-la[k])*.65}}
+ /* 元の大きさに戻して書き戻す */
+ const R0=L[0];for(let y=hy0;y<=hy1;y++)for(let x=hx0;x<=hx1;x++){const j=y*W+x,a=Math.min(1,m[j]*1.4);if(a<.01)continue;
+  const fx=Math.min(R0.w-1.001,Math.max(0,(x-cx0)*sc)),fy=Math.min(R0.h-1.001,Math.max(0,(y-cy0)*sc)),ix=fx|0,iy=fy|0,ax=fx-ix,ay=fy-iy,i=j*4;
+  for(let c=0;c<3;c++){const v=R0.img[(iy*R0.w+ix)*3+c]*(1-ax)*(1-ay)+R0.img[(iy*R0.w+ix+1)*3+c]*ax*(1-ay)+R0.img[((iy+1)*R0.w+ix)*3+c]*(1-ax)*ay+R0.img[((iy+1)*R0.w+ix+1)*3+c]*ax*ay;d[i+c]+=(v-d[i+c])*a}}
+ return true}
+function peel(img,hole,w,h,bad,srcs,PR,rnd,EX){const known=new Uint8Array(w*h);let todo=0;for(let i=0;i<w*h;i++){known[i]=hole[i]?0:1;if(hole[i])todo++}
+ const match=new Int32Array(w*h).fill(-1);let g=0;
+ while(todo>0&&g++<500){const front=[];for(let y=0;y<h;y++)for(let x=0;x<w;x++){const k=y*w+x;if(known[k])continue;let n=0;for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const xx=x+dx,yy=y+dy;if(xx>=0&&yy>=0&&xx<w&&yy<h&&known[yy*w+xx])n++}if(n)front.push([k,n])}
+  if(!front.length)break;front.sort((a,b)=>b[1]-a[1]);const lay=[];
+  for(const [t] of front){const tx=t%w,ty=t/w|0;let best=-1,bd=1e30;
+   const cands=[];for(let i=0;i<120;i++)cands.push(srcs[(rnd()*srcs.length)|0]);
+   for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const xx=tx+dx,yy=ty+dy;if(xx<0||yy<0||xx>=w||yy>=h)continue;const q=yy*w+xx;if(match[q]>=0){const c=match[q]-dy*w-dx;if(c>=0&&c<w*h&&!bad[c])cands.push(c)}}
+   for(const s of cands){const sx=s%w,sy=s/w|0;let sum=0,cnt=0;
+    for(let yy=-PR;yy<=PR;yy++){const a1=ty+yy;if(a1<0||a1>=h)continue;for(let xx=-PR;xx<=PR;xx++){const a2=tx+xx;if(a2<0||a2>=w)continue;const p=a1*w+a2;if(!known[p]||EX[p])continue;const A=p*3,B=((sy+yy)*w+sx+xx)*3;const e0=img[A]-img[B],e1=img[A+1]-img[B+1],e2=img[A+2]-img[B+2];sum+=e0*e0+e1*e1+e2*e2;cnt++}if(cnt&&sum/cnt>bd)break}
+    if(cnt){const v=sum/cnt+3*4000*((tx-sx)**2+(ty-sy)**2)/(Math.max(w,h)**2);if(v<bd){bd=v;best=s}}}
+   if(best>=0)lay.push(t,best)}
+  for(let i=0;i<lay.length;i+=2){const t=lay[i],s=lay[i+1];for(let c=0;c<3;c++)img[t*3+c]=img[s*3+c];match[t]=s;known[t]=1;todo--}}
+ if(todo>0)diffuse(img,hole.map((v,i)=>known[i]?0:1),w,h)}
+function diffuse(img,hole,w,h){const known=new Uint8Array(w*h);let todo=0;for(let i=0;i<w*h;i++){known[i]=hole[i]?0:1;if(hole[i])todo++}
+ let g=0;while(todo>0&&g++<2000){const add=[];for(let y=0;y<h;y++)for(let x=0;x<w;x++){const k=y*w+x;if(known[k])continue;let r=0,gg=0,b=0,n=0;
+  for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const xx=x+dx,yy=y+dy;if(xx<0||yy<0||xx>=w||yy>=h)continue;const q=yy*w+xx;if(!known[q])continue;r+=img[q*3];gg+=img[q*3+1];b+=img[q*3+2];n++}
+  if(n)add.push(k,r/n,gg/n,b/n)}if(!add.length)break;for(let i=0;i<add.length;i+=4){const k=add[i];img[k*3]=add[i+1];img[k*3+1]=add[i+2];img[k*3+2]=add[i+3];known[k]=1;todo--}}}
+function eraseAll(d,list){if(!list.length)return;const ms=list.map(strokeMask),m=new Float32Array(W*H);for(const q of ms)for(let j=0;j<m.length;j++)if(q[j]>m[j])m[j]=q[j];
+ let x0=W,x1=0,y0=H,y1=0;for(const st of list)for(const p of st.pts){x0=Math.min(x0,p[0]-st.r*1.5);x1=Math.max(x1,p[0]+st.r*1.5);y0=Math.min(y0,p[1]-st.r*1.5);y1=Math.max(y1,p[1]+st.r*1.5)}
  x0=Math.max(0,x0|0);y0=Math.max(0,y0|0);x1=Math.min(W-1,x1|0);y1=Math.min(H-1,y1|0);
+ let ex=null;if(pmask){let s=0,n=0;for(let j=0;j<m.length;j+=3)if(m[j]>.5){s+=pmask[j];n++}if(n&&s/n<.35)ex=pmask}
+ if(!inpaintPM(d,m,x0,y0,x1,y1,ex)){applyStroke(d,{m:'erase_fb',pts:list[0].pts,r:list[0].r,mask:m,box:[x0,y0,x1,y1]})}}
+function applyStroke(d,st){const m=st.mask||strokeMask(st);let x0=W,x1=0,y0=H,y1=0;for(const p of st.pts){x0=Math.min(x0,p[0]-st.r*1.5);x1=Math.max(x1,p[0]+st.r*1.5);y0=Math.min(y0,p[1]-st.r*1.5);y1=Math.max(y1,p[1]+st.r*1.5)}
+ x0=Math.max(0,x0|0);y0=Math.max(0,y0|0);x1=Math.min(W-1,x1|0);y1=Math.min(H-1,y1|0);if(st.box)[x0,y0,x1,y1]=st.box;
  if(st.m==='mosaic'){const b=Math.max(8,Math.round(Math.min(W,H)/45));for(let by=Math.floor(y0/b)*b;by<=y1;by+=b)for(let bx=Math.floor(x0/b)*b;bx<=x1;bx+=b){let r=0,g=0,bl=0,n=0;
    for(let y=by;y<Math.min(H,by+b);y++)for(let x=bx;x<Math.min(W,bx+b);x++){const i=(y*W+x)*4;r+=d[i];g+=d[i+1];bl+=d[i+2];n++}r/=n;g/=n;bl/=n;
    for(let y=by;y<Math.min(H,by+b);y++)for(let x=bx;x<Math.min(W,bx+b);x++){const j=y*W+x,i=j*4,a=m[j];if(a<.01)continue;d[i]+=(r-d[i])*a;d[i+1]+=(g-d[i+1])*a;d[i+2]+=(bl-d[i+2])*a}}return}
  const bw=x1-x0+1,bh=y1-y0+1;
  if(st.m==='blur'){const sub=new Uint8ClampedArray(bw*bh*4);for(let y=0;y<bh;y++)sub.set(d.subarray(((y+y0)*W+x0)*4,((y+y0)*W+x1+1)*4),y*bw*4);
   const B=blurRGB(sub,bw,bh,Math.max(3,Math.round(Math.min(W,H)/70)));for(let y=0;y<bh;y++)for(let x=0;x<bw;x++){const j=(y+y0)*W+x+x0,a=m[j];if(a<.01)continue;const i=j*4,k=y*bw+x;for(let c=0;c<3;c++)d[i+c]+=(B[c][k]-d[i+c])*a}return}
- /* 消しゴム：近くの似た所を写して埋める */
- {const bw2=x1-x0+1,bh2=y1-y0+1,cand=[];for(const [ux,uy] of [[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,1],[1,-1],[-1,-1]])for(const k of [1,1.6])cand.push([Math.round(ux*(bw2*k+st.r*.3)),Math.round(uy*(bh2*k+st.r*.3))]);
-  for(const k of [2.2,3.2])for(const [ux,uy] of [[1,0],[-1,0],[0,1],[0,-1]])cand.push([Math.round(ux*st.r*k),Math.round(uy*st.r*k)]);
-  const mb=strokeMask({pts:st.pts,r:st.r*2.6}),ring=[],X0b=Math.max(0,x0-st.r*2|0),Y0b=Math.max(0,y0-st.r*2|0),X1b=Math.min(W-1,x1+st.r*2|0),Y1b=Math.min(H-1,y1+st.r*2|0);for(let y=Y0b;y<=Y1b;y+=2)for(let x=X0b;x<=X1b;x+=2){const j=y*W+x;if(mb[j]>.5&&m[j]<.03)ring.push(j)}
-  const inM=[];for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++)if(m[y*W+x]>.01)inM.push(y*W+x);
-  let best=null,bc=1e18;for(const [ox,oy] of cand){let ok=true,cost=0;
-   for(let q=0;q<inM.length;q+=7){const j=inM[q],x=j%W+ox,y=(j/W|0)+oy;if(x<0||y<0||x>=W||y>=H||m[y*W+x]>.05){ok=false;break}}if(!ok)continue;
-   for(const j of ring){const x=j%W+ox,y=(j/W|0)+oy;if(x<0||y<0||x>=W||y>=H){cost+=300;continue}const i=j*4,k=(y*W+x)*4;if(m[y*W+x]>.05)cost+=150;cost+=Math.abs(d[i]-d[k])+Math.abs(d[i+1]-d[k+1])+Math.abs(d[i+2]-d[k+2])}
-   cost*=1+Math.hypot(ox,oy)/(W+H)*2;if(cost<bc){bc=cost;best=[ox,oy]}}
-  if(best&&bc/Math.max(1,ring.length)<70){const [ox,oy]=best;let dr=0,dg=0,db=0,n=0;for(const j of ring){const i=j*4,k=((j/W|0)+oy)*W*4+(j%W+ox)*4;dr+=d[i]-d[k];dg+=d[i+1]-d[k+1];db+=d[i+2]-d[k+2];n++}
-   if(n){dr/=n;dg/=n;db/=n}const o=new Uint8ClampedArray(d.length);o.set(d);
-   for(const j of inM){const a=Math.min(1,m[j]*1.3),i=j*4,k=((j/W|0)+oy)*W*4+(j%W+ox)*4;o[i]=d[i]+(d[k]+dr-d[i])*a;o[i+1]=d[i+1]+(d[k+1]+dg-d[i+1])*a;o[i+2]=d[i+2]+(d[k+2]+db-d[i+2])*a}
-   d.set(o);return}}
+ /* 消しゴム：周りの模様を探して貼る（多段階のパッチ合成） */
+ if(st.m==='erase'&&inpaintPM(d,m,x0,y0,x1,y1))return;
  const pad=Math.round(st.r*2),X0=Math.max(0,x0-pad),Y0=Math.max(0,y0-pad),X1=Math.min(W-1,x1+pad),Y1=Math.min(H-1,y1+pad),w=X1-X0+1,h=Y1-Y0+1;
  const known=new Uint8Array(w*h),col=new Float32Array(w*h*3);let todo=0;
  for(let y=0;y<h;y++)for(let x=0;x<w;x++){const j=(y+Y0)*W+x+X0,k=y*w+x;known[k]=m[j]<.35?1:0;if(!known[k])todo++;for(let c=0;c<3;c++)col[k*3+c]=d[j*4+c]}
@@ -535,7 +605,7 @@ function nextY(){return [.5,.3,.7,.2,.8][P.deco.length%5]}
 function hitDeco(px,py){const iw=inner.width,ih=inner.height;for(let i=P.deco.length-1;i>=0;i--){const it=P.deco[i],b=decoBox(it,iw,ih),cx=it.x*iw,cy=it.y*ih;if(Math.abs(px-cx)<b.w/2+16&&Math.abs(py-cy)<b.h/2+16)return i}return -1}
 function render(orig){if(!src)return;
  const ka=JSON.stringify([P.spots,P.strokes,P.eye,P.slim,P.nose,P.smile,faces.length]);
- if(ka!==keyA){let d=new Uint8ClampedArray(src.data);for(const s of P.spots)heal(d,W,H,s);for(const st of P.strokes)applyStroke(d,st);d=warp(d,W,H,warpList());cacheA=d;keyA=ka;keyB='';blurA=blurBig=skinM=null}
+ if(ka!==keyA){let d=new Uint8ClampedArray(src.data);for(const s of P.spots)heal(d,W,H,s);for(const st of P.strokes)if(st.m!=='erase')applyStroke(d,st);eraseAll(d,P.strokes.filter(st=>st.m==='erase'));d=warp(d,W,H,warpList());cacheA=d;keyA=ka;keyB='';blurA=blurBig=skinM=null}
  const kb=JSON.stringify([ka,P.smooth,P.whiten,P.bg,P.bgamt,!!pmask,P.lip,P.lipc,P.blush,P.blushc,P.brow,P.hair,P.hairc,P.teeth,P.dark,P.eyeb,P.contour,P.bgid]);
  if(kb!==keyB){const d=new Uint8ClampedArray(cacheA);
   if(P.smooth||P.whiten){if(!skinM)skinM=skinMask(cacheA,W,H);
