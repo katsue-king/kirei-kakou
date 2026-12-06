@@ -2,6 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Cache-Control" content="no-cache">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>キレイ加工</title>
 <link rel="manifest" href="manifest.json">
@@ -696,6 +697,10 @@ $('line').onclick=async()=>{const f=new File([blob],'kirei_'+Date.now()+'.jpg',{
 $('dl').onclick=async()=>{try{await dls.save({filename:'kirei_'+Date.now()+'.jpg',data:blob})}catch(e){chip('ファイル保存ができませんでした。画像を長押しして保存してください')}};
 if(window.claude&&claude.use)claude.use('downloads').then(d=>{if(d){dls=d;$('dl').hidden=false}}).catch(()=>{});
 
+/* ---------- 新しい版が出ていたら自動で切り替える ---------- */
+const VER='20261206-8';
+(async()=>{try{const t=await fetch(location.pathname+'?x='+Date.now(),{cache:'no-store'}).then(r=>r.text());const m=t.match(/const VER='([^']+)'/);
+ if(m&&m[1]!==VER&&!src){const u=new URL(location.href);if(u.searchParams.get('v')!==m[1]){u.searchParams.set('v',m[1]);location.replace(u.toString())}}}catch(e){}})();
 /* ---------- 小物 ---------- */
 let ct=0;function chip(t,stay){const c=$('chip');c.textContent=t;c.classList.add('on');clearTimeout(ct);if(!stay)ct=setTimeout(()=>c.classList.remove('on'),2600)}
 function busy(o){$('busy').classList.toggle('on',!!o)}
