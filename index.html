@@ -98,9 +98,13 @@ button:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 
 <style>
 .dock{background:var(--bar);padding-bottom:max(8px,env(safe-area-inset-bottom))}
-.tools{display:flex;gap:4px;overflow-x:auto;scroll-snap-type:x proximity;padding:10px 8px 6px;scrollbar-width:none}
+.cats{display:flex;gap:6px;padding:10px 10px 2px;overflow-x:auto;scrollbar-width:none}
+.cats::-webkit-scrollbar{display:none}
+.cat{flex:1 0 auto;padding:8px 12px;border-radius:18px;font-size:13px;font-weight:700;color:var(--dim);background:transparent;white-space:nowrap}
+.cat.on{background:#2c2731;color:var(--ink)}
+.tools{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:2px;padding:8px 6px 6px}
 .tools::-webkit-scrollbar,.subs::-webkit-scrollbar,.filters::-webkit-scrollbar{display:none}
-.tool{flex:none;width:70px;display:grid;justify-items:center;gap:5px;padding:6px 0;font-size:12px;color:var(--ink);scroll-snap-align:start;border-radius:12px}
+.tool{display:grid;justify-items:center;align-content:start;gap:4px;padding:6px 0;font-size:11.5px;line-height:1.25;text-align:center;word-break:keep-all;color:var(--ink);scroll-snap-align:start;border-radius:12px}
 .tool i{width:44px;height:44px;border-radius:50%;background:#25212a;display:grid;place-items:center}
 .tool i svg{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .tool.auto i{background:var(--acc);color:#fff}
@@ -140,6 +144,7 @@ input[type=range]::-moz-range-thumb{width:24px;height:24px;border-radius:50%;bac
     <div class="sl" id="slrow"><input type="range" id="sl" min="0" max="100" value="0" aria-label="強さ"><output id="slv">0</output></div>
     <div class="ok"><button class="ic" id="no" aria-label="取り消す"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button><b id="tname"></b><button class="ic yes" id="yes" aria-label="決定"><svg viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg></button></div>
   </div>
+  <div class="cats" id="cats" role="tablist"></div>
   <nav class="tools" id="tools" aria-disabled="true"></nav>
 </footer>
 </div>
@@ -203,8 +208,8 @@ const TOOLS=[
  {id:'body',n:'脚長',body:1,h:'「位置」で伸ばし始める高さ、「長さ」で伸ばす量を決めます'},
  {id:'parts',n:'パーツ',face:1,pt:1,h:'直したい所を選んで、強さを合わせます'},
  {id:'bslim',n:'細く',bs:1,h:'点線の高さを中心にウエストを細くします'},
- {id:'erase',n:'消す・隠す',er:1,h:'なぞった所を消す（周りの模様で埋める）・モザイク・ぼかし。2本指で拡大'},
- {id:'deco',n:'文字・スタンプ',dc:1,h:'触って選ぶ・指で動かす・「消す」で削除'},
+ {id:'erase',n:'消す',er:1,h:'なぞった所を消す（周りの模様で埋める）・モザイク・ぼかし。2本指で拡大'},
+ {id:'deco',n:'スタンプ',dc:1,h:'触って選ぶ・指で動かす・「消す」で削除'},
  {id:'frame',n:'枠',fr:1},
  {id:'collage',n:'コラージュ',col:1},
  {id:'filter',n:'フィルター',filter:1},
@@ -235,7 +240,12 @@ let cacheA=null,keyA='',cacheB=null,keyB='',blurA=null,blurBig=null,skinM=null;
 function clone(o){return JSON.parse(JSON.stringify(o))}
 
 /* ---------- 道具の列 ---------- */
-$('tools').innerHTML=TOOLS.map(t=>`<button class="tool${t.auto?' auto':''}" data-t="${t.id}"><i><svg viewBox="0 0 24 24">${ICON[t.id]}</svg></i><span>${t.n}</span><span class="dot"></span></button>`).join('');
+const CATS=[['face','顔',['auto','skin','white','eye','slim','parts']],['body','メイク・体',['makeup','hair','spot','body','bslim']],['deco','消す・飾る',['erase','deco','frame','bg','collage']],['all','写真全体',['filter','adj','crop']]];
+let cat='face';
+function drawTools(){$('cats').innerHTML=CATS.map(([k,n])=>`<button class="cat${k===cat?' on':''}" data-c="${k}" role="tab" aria-selected="${k===cat}">${n}</button>`).join('');
+ const ids=CATS.find(c=>c[0]===cat)[2];$('tools').innerHTML=ids.map(id=>{const t=TOOLS.find(x=>x.id===id);return `<button class="tool${t.auto?' auto':''}" data-t="${t.id}"><i><svg viewBox="0 0 24 24">${ICON[t.id]}</svg></i><span>${t.n}</span><span class="dot"></span></button>`}).join('');if(src)marks()}
+drawTools();
+$('cats').onclick=e=>{const b=e.target.closest('.cat');if(!b)return;cat=b.dataset.c;drawTools()};
 $('tools').onclick=e=>{const b=e.target.closest('.tool');if(b)openTool(b.dataset.t)};
 function marks(){for(const b of document.querySelectorAll('.tool')){const id=b.dataset.t;let u=false;
  if(id==='skin')u=P.smooth>0;else if(id==='white')u=P.whiten>0;else if(id==='eye')u=P.eye>0;else if(id==='slim')u=P.slim>0;
@@ -250,7 +260,7 @@ function openTool(id){
  if(t.hr&&!pmask){chip('人物が見つからないので髪色は変えられません');return}
  if(t.bg&&!pmask){chip(aiState==='run'?'人物を探しています…少し待ってください':'人物が見つからないので背景加工はできません');return}
  tool=t;snap=clone(P);$('tname').textContent=t.n;$('hint').textContent=t.h||'';
- $('edit').classList.add('on');$('tools').style.display='none';
+ $('edit').classList.add('on');$('tools').style.display='none';$('cats').style.display='none';
  $('trow').classList.remove('on');sel=-1;$('subs').innerHTML='';$('filters').innerHTML='';$('subs').style.display='none';$('filters').style.display='none';$('slrow').style.display='flex';
  if(t.adj){sub='bright';subsOf(ADJ)}
  else if(t.bg){sub=P.bg;subsOf(BGM)}
@@ -285,7 +295,7 @@ $('sl').oninput=()=>{const v=+$('sl').value;paintSl();
  if(tool.adj)P[sub]=v;else if(tool.bg)P.bgamt=v;else if(tool.filter)P.famt=v;else if(tool.spot){brush=v;return}else if(tool.mk||tool.hr||tool.body||tool.pt||tool.bs)P[sub]=v;else if(tool.er){brush=v;return}else if(tool.dc){if(sel>=0&&P.deco[sel]){P.deco[sel].z=v;compose()}return}else if(tool.k)P[tool.k]=v;schedule()};
 $('no').onclick=()=>{P=snap;closeTool();render()};
 $('yes').onclick=()=>{if(JSON.stringify(P)!==JSON.stringify(snap)){hist.push(JSON.stringify(snap));fut=[]}closeTool()};
-function closeTool(){tool=null;sel=-1;$('trow').classList.remove('on');$('edit').classList.remove('on');$('tools').style.display='flex';marks();hb();if(src)compose()}
+function closeTool(){tool=null;sel=-1;$('trow').classList.remove('on');$('edit').classList.remove('on');$('tools').style.display='grid';$('cats').style.display='flex';marks();hb();if(src)compose()}
 function commitPush(){hist.push(JSON.stringify(P));fut=[];hb()}
 function afterChange(){marks();hb();render()}
 function hb(){$('undo').disabled=!hist.length;$('redo').disabled=!fut.length}
