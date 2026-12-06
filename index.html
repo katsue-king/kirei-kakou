@@ -349,16 +349,48 @@ $('bgfile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f
 function loadImg(f){return new Promise((ok,ng)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=ng;i.src=URL.createObjectURL(f)})}
 
 /* ---------- 顔・人物の自動認識 ---------- */
-let fm=null,ss=null,aiState='run';const burl={};
+let fm=null,ss=null,aiState='run',fmLast=[];
+/* 顔さがし：写真全体＋区切って拡大した部分の両方で探し、重なりを1つにまとめる */
+async function meshIn(x0,y0,w,h){const sc=Math.max(1,Math.min(2.5,720/Math.max(w,h))),c=document.createElement('canvas');c.width=Math.round(w*sc);c.height=Math.round(h*sc);
+ c.getContext('2d').drawImage(origCv,x0,y0,w,h,0,0,c.width,c.height);fmLast=[];await fm.send({image:c});return fmLast.map(l=>l.map(p=>[x0+p.x*w,y0+p.y*h]))}
+let fdx=null,fdLast=[];
+async function detectIn(x0,y0,w,h){const sc=Math.min(1.5,640/Math.max(w,h)),c=document.createElement('canvas');c.width=Math.round(w*sc);c.height=Math.round(h*sc);
+ c.getContext('2d').drawImage(origCv,x0,y0,w,h,0,0,c.width,c.height);fdLast=[];await fdx.send({image:c});
+ return fdLast.map(d=>{const bb=d.boundingBox;return{cx:x0+bb.xCenter*w,cy:y0+bb.yCenter*h,w:bb.width*w,h:bb.height*h}})}
+/* 肌色のかたまりを顔の候補にする（小さい顔の見落とし防止） */
+function skinBlobs(){const s=4,w=Math.ceil(W/s),h=Math.ceil(H/s),m=new Uint8Array(w*h),d=src.data;
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=((y*s)*W+x*s)*4,r=d[i],g=d[i+1],b=d[i+2],cb=128-.1687*r-.3313*g+.5*b,cr=128+.5*r-.4187*g-.0813*b;if(cr>136&&cr<175&&cb>85&&cb<128&&r>70&&r>g)m[y*w+x]=1}
+ const lab=new Int32Array(w*h),out=[];let id=0;
+ for(let k=0;k<w*h;k++){if(!m[k]||lab[k])continue;id++;const st=[k];lab[k]=id;let x0=w,x1=0,y0=h,y1=0,n=0;
+  while(st.length){const q=st.pop(),x=q%w,y=q/w|0;n++;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;
+   for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){const xx=x+dx,yy=y+dy;if(xx<0||yy<0||xx>=w||yy>=h)continue;const p=yy*w+xx;if(m[p]&&!lab[p]){lab[p]=id;st.push(p)}}}
+  const bw=x1-x0+1,bh=y1-y0+1;if(n<12||bw<3||bh<3)continue;if(bw/bh>2.2||bh/bw>3)continue;if(n/(bw*bh)<.3)continue;
+  const sz=Math.min(bw,bh*1.1)*s;out.push({cx:(x0+x1+1)/2*s,cy:(y0+y0+Math.min(bh,bw*1.3))/2*s,w:sz,h:sz,n})}
+ return out.sort((a,b)=>b.n-a.n).slice(0,14)}
+function skinOK(L){const d=src.data;let n=0;for(const k of [1,50,280,10,199]){const x=Math.round(L[k][0]),y=Math.round(L[k][1]);if(x<0||y<0||x>=W||y>=H)continue;
+ const i=(y*W+x)*4,r=d[i],g=d[i+1],b=d[i+2],cb=128-.1687*r-.3313*g+.5*b,cr=128+.5*r-.4187*g-.0813*b;if(cr>132&&cr<182&&cb>80&&cb<132)n++}return n>=3}
+async function findFaces(){const all=[];const fwOf2=L=>Math.hypot(L[234][0]-L[454][0],L[234][1]-L[454][1]);
+ const near=(cx,cy,r)=>all.some(M=>Math.hypot(cx-M[1][0],cy-M[1][1])<Math.max(r,fwOf2(M))*.5);
+ const add=list=>{for(const L of list){const fw=fwOf2(L);if(fw<8)continue;if(!near(L[1][0],L[1][1],fw))all.push(L)}};
+ add(await meshIn(0,0,W,H));
+ /* 遠くの小さい顔も探せる検出で顔の位置を見つけ、その周りを拡大して細かく調べる */
+ try{if(!fdx){fdx=new FaceDetection({locateFile:f=>'https://cdn.jsdelivr.net/npm/@mediapipe/face_detection@0.4.1646425229/'+f});fdx.setOptions({model:'short',minDetectionConfidence:.5});fdx.onResults(r=>{fdLast=r.detections||[]})}
+  let boxes=skinBlobs();for(const n of [1,2,3]){const tw=n===1?W:Math.round(W*1.4/n),th=n===1?H:Math.round(H*1.4/n);
+   for(let j=0;j<n;j++)for(let i=0;i<n;i++){const x=n===1?0:Math.round((W-tw)*i/(n-1)),y=n===1?0:Math.round((H-th)*j/(n-1));boxes=boxes.concat(await detectIn(x,y,tw,th))}}
+  boxes.sort((a,b)=>b.w-a.w);
+  for(const bx of boxes){const side=Math.max(bx.w,bx.h);if(near(bx.cx,bx.cy,side))continue;const S=side*2.4,x0=Math.max(0,Math.round(bx.cx-S/2)),y0=Math.max(0,Math.round(bx.cy-S/2)),w=Math.min(W-x0,Math.round(S)),h=Math.min(H-y0,Math.round(S));
+   const got=await meshIn(x0,y0,w,h);let best=null,bd=1e9;for(const L of got){const d=Math.hypot(L[1][0]-bx.cx,L[1][1]-bx.cy);if(d<bd){bd=d;best=L}}if(best&&bd<side&&skinOK(best))add([best])}
+ }catch(e){console.log('fd',e)}
+ return all}const burl={};
 function loc(dir){return f=>{const b=window.__BIN&&window.__BIN[f];if(!b)return dir+'/'+f;if(!burl[f]){const s=atob(b),u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);burl[f]=URL.createObjectURL(new Blob([u]))}return burl[f]}}
 function js(u){return new Promise((ok,ng)=>{const t=document.createElement('script');t.src=u;t.onload=ok;t.onerror=ng;document.head.appendChild(t)})}
 let libs=null;
 async function runAI(){aiState='run';chip('顔と人物を探しています…（初回は少し時間がかかります）',1);
- try{libs=libs||Promise.all(['https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh@0.4.1633559619/face_mesh.js','https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation@0.1.1675465747/selfie_segmentation.js'].map(js));await libs}catch(e){libs=null}
+ try{libs=libs||Promise.all(['https://cdn.jsdelivr.net/npm/@mediapipe/face_detection@0.4.1646425229/face_detection.js','https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh@0.4.1633559619/face_mesh.js','https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation@0.1.1675465747/selfie_segmentation.js'].map(js));await libs}catch(e){libs=null}
  let okF=false,okS=false;
- try{if(!fm){fm=new FaceMesh({locateFile:f=>'https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh@0.4.1633559619/'+f});fm.setOptions({maxNumFaces:5,refineLandmarks:false,minDetectionConfidence:.5});
-   fm.onResults(r=>{faces=(r.multiFaceLandmarks||[]).map(l=>l.map(p=>[p.x*W,p.y*H]))})}
-  await fm.send({image:origCv});okF=true}catch(e){console.log('face',e)}
+ try{if(!fm){fm=new FaceMesh({locateFile:f=>'https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh@0.4.1633559619/'+f});fm.setOptions({maxNumFaces:10,refineLandmarks:false,minDetectionConfidence:.45});
+   fm.onResults(r=>{fmLast=r.multiFaceLandmarks||[]})}
+  faces=await findFaces();okF=true}catch(e){console.log('face',e)}
  try{if(!ss){ss=new SelfieSegmentation({locateFile:f=>'https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation@0.1.1675465747/'+f});ss.setOptions({modelSelection:0});
    ss.onResults(r=>{const c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d');x.drawImage(r.segmentationMask,0,0,W,H);
     const d=x.getImageData(0,0,W,H).data;let useA=false;for(let i=3;i<d.length;i+=4000)if(d[i]<250){useA=true;break}
@@ -698,7 +730,7 @@ $('dl').onclick=async()=>{try{await dls.save({filename:'kirei_'+Date.now()+'.jpg
 if(window.claude&&claude.use)claude.use('downloads').then(d=>{if(d){dls=d;$('dl').hidden=false}}).catch(()=>{});
 
 /* ---------- 新しい版が出ていたら自動で切り替える ---------- */
-const VER='20261206-8';
+const VER='20261206-9';
 (async()=>{try{const t=await fetch(location.pathname+'?x='+Date.now(),{cache:'no-store'}).then(r=>r.text());const m=t.match(/const VER='([^']+)'/);
  if(m&&m[1]!==VER&&!src){const u=new URL(location.href);if(u.searchParams.get('v')!==m[1]){u.searchParams.set('v',m[1]);location.replace(u.toString())}}}catch(e){}})();
 /* ---------- 小物 ---------- */
